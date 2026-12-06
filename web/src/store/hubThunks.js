@@ -3,7 +3,7 @@ import { REGISTRY, findSoftware } from '../data/registry.js'
 import { chime, notify } from '../lib/alerts.js'
 import { pushStatus, registerForPush } from '../lib/push.js'
 import { DND_DEFAULTS, REMINDER_DEFAULT, deviceZone, isQuiet } from '../lib/quiet.js'
-import { swPending, totalPending, visibleItems } from '../state/selectors.js'
+import { findItem, swPending, totalPending } from '../state/selectors.js'
 import { api } from './api.js'
 import {
   bannerCleared,
@@ -58,10 +58,15 @@ export const selectHubStore = createSelector(
     api.endpoints.getHistory.select(),
     api.endpoints.getNotifications.select(),
     api.endpoints.getSettings.select(),
+    // The answer to the search in use, if there is one (see state/search.js)
+    (state) => state.hub.search,
+    (state) => (state.hub.search ? api.endpoints.searchPending.select(state.hub.search)(state) : null),
     (state) => state.hub.settings,
   ],
   (...parts) => {
     const settings = parts.pop()
+    const searchResult = parts.pop()
+    const search = parts.pop()
     const account = parts.pop()
     const notifications = parts.pop()
     const history = parts.pop()
@@ -71,6 +76,10 @@ export const selectHubStore = createSelector(
     })
     return {
       live,
+      found:
+        search && searchResult
+          ? { ...search, ...liveOf(searchResult), fetching: searchResult.status === 'pending' }
+          : null,
       history: history.data || NO_HISTORY,
       notifications: notifications.data ? notifications.data.items : NO_HISTORY,
       // false until the first answer has arrived
@@ -100,9 +109,12 @@ const fetchNow = (endpoint, arg) => (dispatch) =>
   dispatch(api.endpoints[endpoint].initiate(arg, { subscribe: false, forceRefetch: true }))
 
 /** Refetch one software's pending list */
-export const reload = (swId) => (dispatch) => {
+export const reload = (swId) => (dispatch, getState) => {
   const sw = findSoftware(swId)
   if (!sw || !sw.connected) return Promise.resolve()
+  // A search in use on that software is asked again too
+  const { search } = getState().hub
+  if (search && search.swId === swId) dispatch(fetchNow('searchPending', search))
   return dispatch(fetchNow('getPending', swId))
 }
 
@@ -298,7 +310,7 @@ export const confirmSheet = (reason, photo, inputs) => async (dispatch, getState
   if (!sheet || sheetBusy) return
   const sw = findSoftware(sheet.swId)
   const st = sw.stages.find((x) => x.key === sheet.stage)
-  const items = visibleItems(selectHubStore(getState()), sw, st)
+  const store = selectHubStore(getState())
 
   dispatch(sheetBusySet(true))
   dispatch(sheetErrorSet(null))
@@ -308,7 +320,7 @@ export const confirmSheet = (reason, photo, inputs) => async (dispatch, getState
       const moved = res.moved || []
       dispatch(toastSet({ swId: sw.id, text: `Moved ${moved.length} to ${st.next}.` }))
     } else {
-      const it = items.find((i) => i.id === sheet.id)
+      const it = findItem(store, sw, st, sheet.id)
       if (!it) {
         dispatch(sheetClosed())
         return

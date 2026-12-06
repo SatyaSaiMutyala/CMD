@@ -17,7 +17,7 @@ import { findSoftware } from '../../data/registry';
 import { DetailsSkeleton } from '../approvals/Skeletons';
 import { useCreateFileLinkMutation, useGetItemQuery } from '../../store/api';
 import { useHub } from '../../store/HubProvider';
-import { visibleItems } from '../../store/selectors';
+import { findItem } from '../../store/selectors';
 import { colors, hairline, ms, mvs, s, shadows } from '../../theme';
 import { actionOf, needsSheet, slideLabel } from '../../utils/decision';
 import { amountOf } from '../../utils/format';
@@ -241,7 +241,7 @@ export default function DetailsModal() {
   const sw = findSoftware(detail.swId);
   const stage = sw.stages.find(x => x.key === detail.stage);
   // The list's copy of the item: what a decision is about, and what is allowed
-  const listed = visibleItems(store, sw, stage).find(i => i.id === detail.id);
+  const listed = findItem(store, sw, stage, detail.id);
   // An item that says for itself what can be done (Sales Pulse 2.0): this
   // page's own answer is the freshest word on that
   const item =

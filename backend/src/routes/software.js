@@ -3,6 +3,7 @@
 // key added here on the server.
 //
 //   GET  /api/software/:software/pending                      the CMD's lists there
+//   GET  /api/software/:software/pending?search=words         only what matches
 //   GET  /api/software/:software/items/:code                  one item in full
 //   POST /api/software/:software/items/:code/:action          { stage, reason, photo?, inputs? }
 //          action = approve | sendback | reject   (AIMS also: verify)
@@ -22,6 +23,7 @@ const { requireAuth, refuseViewOnly } = require('../middleware/requireAuth');
 const Decision = require('../models/Decision');
 const { announceChange } = require('../services/notifier');
 const { setPending } = require('../services/pending');
+const { found, searchText } = require('../services/search');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -102,7 +104,11 @@ const decisionInputs = (value) => {
   return keys.length ? out : undefined;
 };
 
+// With ?search=… only the items that match come back, looked for in
+// everything that software has waiting (see services/search.js).
 router.get('/:software/pending', forward(async (req) => {
+  const search = searchText(req.query.search);
+  if (search) return found(await req.connector.pending({ search }), search);
   const data = await req.connector.pending();
   await remember(req.connector.id, data);
   return data;

@@ -14,6 +14,7 @@ import { sessionCleared } from './authSlice';
      sheetDone   the sheet's "Approved" view: { title, text }
      toast       the strip after a decision: { swId, tone, text, bold }
      banner      the new-approval banner: { mono, title, sub, swId }
+     search      the search in use on a software's list: { swId, search }
      remindOpen  the full-screen reminder is showing
      push        phone notifications: 'on' | 'off' | 'blocked'
      gone        items just decided, hidden at once instead of waiting for the
@@ -29,6 +30,7 @@ const overlays = {
   sheetDone: null,
   toast: null,
   banner: null,
+  search: null,
   remindOpen: false,
   gone: [],
   decided: {},
@@ -78,6 +80,10 @@ const hubSlice = createSlice({
     },
     bannerCleared(state) {
       state.banner = null;
+    },
+    // { swId, search }, or nothing when the search box is emptied or left
+    searchSet(state, action) {
+      state.search = action.payload || null;
     },
     // { swId, stage, ids, at, counts }: `counts` = they were decided one by
     // one in the review (a refusal hides the item without counting it)
@@ -154,6 +160,7 @@ export const {
   toastCleared,
   bannerSet,
   bannerCleared,
+  searchSet,
   goneAdded,
   visitStarted,
   reminderOpened,

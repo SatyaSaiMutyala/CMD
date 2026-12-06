@@ -17,6 +17,7 @@ import {
   detailOpened,
   pushSet,
   reminderClosed,
+  searchSet,
   sheetClosed,
   toastCleared,
   visitStarted,
@@ -214,6 +215,9 @@ export function useHub() {
       // `photo`: the live selfie, where the decision needs one
       confirmSheet: (reason, photo) => dispatch(confirmSheet(reason, photo)),
       clearToast: () => dispatch(toastCleared()),
+      // The search in use on a software's list: (swId, words), or () to end it
+      setSearch: (swId, search) =>
+        dispatch(searchSet(swId && search ? { swId, search } : null)),
       // Notifications: the first page again, the next page, and the changes
       // (each of those resolves to true when the server accepted it)
       reloadNotifications: () => dispatch(reloadNotifications()),

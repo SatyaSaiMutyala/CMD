@@ -74,7 +74,10 @@ module.exports = {
   actions: ['verify', 'approve', 'reject'],
   // { pending: { master, indent, doc, adj, total },
   //   stages: [{ key, name, count, items: [...] }] }
-  pending: () => call('GET', '/api/cmdhub/pending/'),
+  // With `search`, the source looks through everything that is waiting, not
+  // only the first 200 it would list.
+  pending: ({ search } = {}) =>
+    call('GET', `/api/cmdhub/pending/${search ? `?search=${encodeURIComponent(search)}` : ''}`),
   // { item: { ...card, stage_name, facts, lines, notes, activity } }
   item: (c) => call('GET', `/api/cmdhub/item/?id=${encodeURIComponent(String(c))}`),
   // -> { ref, party, amount_text, verb, from, to, message, pending }

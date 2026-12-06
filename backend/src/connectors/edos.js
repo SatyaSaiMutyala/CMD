@@ -98,7 +98,10 @@ module.exports = {
   configured,
   actions: ['approve', 'reject'],
   // { pending: { req, total }, stages: [{ key: 'req', name, count, items: [...] }] }
-  pending: () => call('GET', '/api/cmdhub/pending'),
+  // With `search`, the source looks through everything that is waiting, not
+  // only the first 200 it would list.
+  pending: ({ search } = {}) =>
+    call('GET', `/api/cmdhub/pending${search ? `?search=${encodeURIComponent(search)}` : ''}`),
   // { request: { ...card, changes, variants, documents } }
   item: (c) => call('GET', `/api/cmdhub/requests/${id(c)}`),
   // { body: Buffer, contentType, disposition }

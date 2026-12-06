@@ -216,6 +216,27 @@ const respond = (path, body) => {
       expires_in: 120,
     });
   }
+  if (path.startsWith('/api/software/ledgertrace/pending?search=')) {
+    // The server looks through everything that is waiting: here that is one
+    // more item than the list above ever sends this phone
+    const words = decodeURIComponent(path.split('search=')[1]).toLowerCase();
+    const all = [
+      ...PENDING.stages[1].items,
+      card({ code: 'INS-2026-0045', vendor: 'CHANDIGARH DIAGNOSTICS' }),
+    ];
+    const items = all.filter(c =>
+      `${c.code} ${c.vendor}`.toLowerCase().includes(words),
+    );
+    return answer(200, {
+      ...PENDING,
+      search: words,
+      stages: [
+        { key: 'inv', stage: 3, count: 0, items: [] },
+        { key: 'pay', stage: 6, count: items.length, items },
+        { key: 'rel', stage: 7, count: 0, items: [] },
+      ],
+    });
+  }
   if (path === '/api/software/ledgertrace/pending') {
     return answer(200, PENDING);
   }
@@ -1115,4 +1136,65 @@ test('version numbers compare part by part, as numbers', () => {
   expect(isNewer('1.0', '1.0')).toBe(false);
   expect(isNewer('1.0', '1.0.0')).toBe(false);
   expect(isNewer('1.9', '1.10')).toBe(false);
+});
+
+test('the search on a software’s list asks the server, and finds what the list never held', async () => {
+  const app = await start();
+  // Earlier tests may have ended signed out, or with a decision made
+  if (textOf(app.toJSON()).includes('Slide to sign in')) {
+    await signIn(app, 'cmd@example.com', 'right-password');
+  }
+  await act(async () => {
+    app.root
+      .findAll(
+        node =>
+          typeof node.props.onPress === 'function' &&
+          String(node.props.accessibilityLabel || '').startsWith(
+            'Open LedgerTrace',
+          ),
+      )[0]
+      .props.onPress();
+  });
+  await opened();
+  expect(textOf(app.toJSON())).not.toContain('CHANDIGARH DIAGNOSTICS');
+
+  const box = app.root.findByProps({ accessibilityLabel: 'Search LedgerTrace' });
+  await act(async () => box.props.onChangeText('  Chandigarh '));
+  // sent a moment after the typing stops
+  await opened();
+  await settle();
+
+  expect(
+    calls.some(
+      c => c.path === '/api/software/ledgertrace/pending?search=Chandigarh',
+    ),
+  ).toBe(true);
+  let text = textOf(app.toJSON());
+  expect(text).toContain('CHANDIGARH DIAGNOSTICS');
+  expect(text).toContain('1 match');
+  expect(text).not.toContain('ARKA BIO SOLUTIONS');
+  // no "move all" over a search
+  expect(text).not.toContain('Move all');
+
+  // It can be decided from the results, though the list never had it
+  await press(app, 'Send back INS-2026-0045');
+  expect(textOf(app.toJSON())).toContain('Slide to send back');
+  await slide(app);
+  expect(
+    calls.find(
+      c => c.path === '/api/software/ledgertrace/items/INS-2026-0045/sendback',
+    ),
+  ).toMatchObject({ method: 'POST', body: { stage: 6 } });
+
+  // Nothing found says so; clearing brings the list back
+  await act(async () => box.props.onChangeText('zzzz'));
+  await opened();
+  await settle();
+  expect(textOf(app.toJSON())).toContain('Nothing matches');
+  await press(app, 'Clear the search');
+  await settle();
+  text = textOf(app.toJSON());
+  expect(text).toContain('ARKA BIO SOLUTIONS');
+  expect(text).not.toContain('Nothing matches');
+  await act(async () => app.unmount());
 });

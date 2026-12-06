@@ -9,6 +9,7 @@ import { sessionCleared } from './authSlice.js'
      sheet       the open confirm sheet: { type, swId, stage, id }
      toast       the success message after a decision: { swId, text }
      banner      the new-approval snackbar: { mono, title, sub, swId }
+     search      the search in use on a software's page: { swId, search }
      remindOpen  the full-screen reminder is showing
      push        browser notifications: see PUSH in lib/push.js */
 
@@ -31,6 +32,7 @@ const overlays = {
   sheetError: null,
   toast: null,
   banner: null,
+  search: null,
   remindOpen: false,
 }
 
@@ -74,6 +76,10 @@ const hubSlice = createSlice({
     bannerCleared(state) {
       state.banner = null
     },
+    // { swId, search }, or nothing when the search box is emptied or left
+    searchSet(state, action) {
+      state.search = action.payload || null
+    },
     // The reminder takes over the screen: anything else that was open goes
     reminderOpened(state) {
       state.remindOpen = true
@@ -113,6 +119,7 @@ export const {
   toastCleared,
   bannerSet,
   bannerCleared,
+  searchSet,
   reminderOpened,
   reminderClosed,
   settingToggled,

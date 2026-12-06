@@ -2,6 +2,7 @@ import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Grid from '@mui/material/Grid'
+import IconButton from '@mui/material/IconButton'
 import InputAdornment from '@mui/material/InputAdornment'
 import Stack from '@mui/material/Stack'
 import Tab from '@mui/material/Tab'
@@ -10,6 +11,7 @@ import Tabs from '@mui/material/Tabs'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import useMediaQuery from '@mui/material/useMediaQuery'
+import CloseIcon from '@mui/icons-material/Close'
 import SearchIcon from '@mui/icons-material/Search'
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
@@ -19,7 +21,9 @@ import { EmptyState, PageHeader, Panel } from '../components/bits.jsx'
 import { findSoftware } from '../data/registry.js'
 import { PATHS } from '../lib/paths.js'
 import { useHub } from '../state/hubContext.js'
+import { foundFor, foundStage, foundTotal, useSettled } from '../state/search.js'
 import { defaultStage, isLoaded, loadError, stageCount, stageValue, visibleItems } from '../state/selectors.js'
+import { useSearchPendingQuery } from '../store/api.js'
 import { fonts } from '../theme/tokens.js'
 
 /* Shown for software whose approvals are not shared with the hub yet. */
@@ -71,15 +75,22 @@ function StageTabLabel({ label, count, selected }) {
 // How many items a page can show; the first is the default
 const PAGE_SIZES = [10, 25, 50]
 
-/* The connected view: stage tabs and the approvals waiting in the chosen stage. */
+/* The connected view: a search over everything waiting in this software,
+   the stage tabs, and the approvals waiting in the chosen stage.
+
+   The search is answered by the server (…/pending?search=words), which has the
+   software look through all it has waiting, so an item far down a long list
+   is found too. While the box has something in it, the tabs count what
+   matched and the list shows the matches of the chosen stage. */
 function Stages({ sw }) {
-  const { store, toast, openSheet, openDetail, clearToast, reload } = useHub()
+  const { store, toast, openSheet, openDetail, clearToast, reload, setSearch } = useHub()
   // Until a tab is picked, show the first stage that has something pending
   const [picked, setPicked] = useState(null)
-  const stageKey = picked || defaultStage(store, sw)
-  // The source sends a stage's whole list in one answer, so it is searched
-  // and paged here, in the browser
   const [query, setQuery] = useState('')
+  // Sent a moment after the typing stops, not on every letter
+  const search = useSettled(query.replace(/\s+/g, ' ').trim())
+  // A tab picked while this search was on screen: { search, key }
+  const [pickedFound, setPickedFound] = useState(null)
   const [page, setPage] = useState(0)
   const [perPage, setPerPage] = useState(PAGE_SIZES[0])
   // A table needs the width; narrower screens keep the cards
@@ -91,24 +102,66 @@ function Stages({ sw }) {
     return clearToast
   }, [reload, clearToast, sw.id])
 
+  // The search in use is kept in the store (so a decision made from the
+  // results finds its item) for as long as this page shows it
+  useSearchPendingQuery({ swId: sw.id, search }, { skip: !search })
+  useEffect(() => {
+    setSearch(sw.id, search)
+  }, [setSearch, sw.id, search])
+  useEffect(() => () => setSearch(), [setSearch])
+
+  const searching = search !== ''
+  const found = foundFor(store, sw, search)
+  const answered = !!(found && found.loaded)
+  const matches = answered ? foundTotal(found, sw) : 0
+
+  // While searching: the tab picked for this search, else the first stage
+  // with a match, else where the page already was
+  const usual = picked || defaultStage(store, sw)
+  let stageKey = usual
+  if (searching && answered) {
+    const chosen = pickedFound && pickedFound.search === search ? pickedFound.key : null
+    const first = sw.stages.find((st) => foundStage(found, st).count > 0)
+    const usualHas = foundStage(found, { key: usual }).count > 0
+    stageKey = chosen || (usualHas ? usual : first ? first.key : usual)
+  }
   const stage = sw.stages.find((x) => x.key === stageKey) || sw.stages[0]
+
   const loaded = isLoaded(store, sw)
   const error = loadError(store, sw)
-  const count = stageCount(store, sw, stage)
-  const items = visibleItems(store, sw, stage)
+  const count = searching ? (answered ? foundStage(found, stage).count : null) : stageCount(store, sw, stage)
+  const items = searching ? (answered ? foundStage(found, stage).items : []) : visibleItems(store, sw, stage)
+  const tabCount = (st) => (searching ? (answered ? foundStage(found, st).count : null) : stageCount(store, sw, st))
   const open = (type, id) => openSheet(type, sw.id, stage.key, id)
 
-  const words = query.trim().toLowerCase()
-  const found = words
-    ? items.filter((item) => `${item.ref} ${item.party} ${item.note} ${item.amount}`.toLowerCase().includes(words))
-    : items
   // The list shrinks as items are decided: never stay on a page that is gone
-  const at = Math.min(page, Math.max(0, Math.ceil(found.length / perPage) - 1))
-  const shown = found.slice(at * perPage, (at + 1) * perPage)
-  const listed = loaded && count > 0
+  const at = Math.min(page, Math.max(0, Math.ceil(items.length / perPage) - 1))
+  const shown = items.slice(at * perPage, (at + 1) * perPage)
+  const listed = searching ? answered && count > 0 : loaded && count > 0
 
   let body
-  if (!loaded) {
+  if (searching && !answered) {
+    body =
+      found && found.error ? (
+        <EmptyState
+          title="Could not search"
+          text={found.error}
+          action={
+            <Button variant="contained" onClick={() => reload(sw.id)}>
+              Try again
+            </Button>
+          }
+        />
+      ) : (
+        <EmptyState title="Searching…" text={`Looking through everything waiting in ${sw.name}.`} />
+      )
+  } else if (searching && !count) {
+    body = matches ? (
+      <EmptyState title="No match in this stage" text={`"${search}" was found in another stage: see the counts on the tabs.`} />
+    ) : (
+      <EmptyState title="Nothing matches" text={`Nothing waiting for you in ${sw.name} matches "${search}". Decided items are in History.`} />
+    )
+  } else if (!loaded && !searching) {
     body = error ? (
       <EmptyState
         title={`Could not load ${sw.name}`}
@@ -127,40 +180,17 @@ function Stages({ sw }) {
   } else {
     body = (
       <>
-        <Stack
-          direction="row"
-          sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, px: 2, py: 1.25, borderBottom: '1px solid', borderColor: 'hub.line2' }}
-        >
-          <ListSummary count={count} valueText={stageValue(store, sw, stage)} />
-          {items.length > PAGE_SIZES[0] || words ? (
-            <TextField
-              size="small"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value)
-                setPage(0)
-              }}
-              placeholder="Search name or reference"
-              slotProps={{
-                htmlInput: { 'aria-label': 'Search this stage' },
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon fontSize="small" />
-                    </InputAdornment>
-                  ),
-                },
-              }}
-              sx={{ width: { xs: '100%', sm: 280 } }}
-            />
-          ) : null}
-        </Stack>
+        <Box sx={{ px: 2, py: 1.25, borderBottom: '1px solid', borderColor: 'hub.line2' }}>
+          {searching ? (
+            <Box component="span" sx={{ color: 'text.secondary', fontSize: 13 }}>
+              <b>{count}</b> {count === 1 ? 'match' : 'matches'} for "{search}"
+            </Box>
+          ) : (
+            <ListSummary count={count} valueText={stageValue(store, sw, stage)} />
+          )}
+        </Box>
 
-        {!found.length ? (
-          <Box sx={{ p: 2 }}>
-            <EmptyState title="Nothing matches" text={`No item in ${stage.label} matches "${query.trim()}".`} />
-          </Box>
-        ) : wide ? (
+        {wide ? (
           <ApprovalTable
             items={shown}
             rejectLabel={stage.rejectLabel}
@@ -188,10 +218,10 @@ function Stages({ sw }) {
           </Grid>
         )}
 
-        {found.length > PAGE_SIZES[0] ? (
+        {items.length > PAGE_SIZES[0] ? (
           <TablePagination
             component="div"
-            count={found.length}
+            count={items.length}
             page={at}
             onPageChange={(_, next) => setPage(next)}
             rowsPerPage={perPage}
@@ -208,7 +238,9 @@ function Stages({ sw }) {
         ) : null}
         {count > items.length ? (
           <Typography variant="body2" sx={{ color: 'text.secondary', textAlign: 'center', py: 1.5, borderTop: '1px solid', borderColor: 'hub.line2' }}>
-            + {count - items.length} more in this stage
+            {searching
+              ? `+ ${count - items.length} more match. Add a word to narrow it down.`
+              : `+ ${count - items.length} more in this stage. Search to find one of them.`}
           </Typography>
         ) : null}
       </>
@@ -217,11 +249,43 @@ function Stages({ sw }) {
 
   return (
     <>
+      <TextField
+        fullWidth
+        size="small"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value)
+          setPage(0)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setQuery('')
+        }}
+        placeholder={`Search ${sw.name}: name, reference, amount…`}
+        slotProps={{
+          htmlInput: { 'aria-label': `Search ${sw.name}`, maxLength: 80 },
+          input: {
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon fontSize="small" />
+              </InputAdornment>
+            ),
+            endAdornment: query ? (
+              <InputAdornment position="end">
+                <IconButton size="small" aria-label="Clear the search" onClick={() => setQuery('')}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </InputAdornment>
+            ) : null,
+          },
+        }}
+        sx={{ mb: 1.5, bgcolor: 'background.paper' }}
+      />
+
       <Tabs
         value={stage.key}
         onChange={(_, key) => {
-          setPicked(key)
-          setQuery('')
+          if (searching) setPickedFound({ search, key })
+          else setPicked(key)
           setPage(0)
           clearToast()
         }}
@@ -234,12 +298,12 @@ function Stages({ sw }) {
           <Tab
             key={st.key}
             value={st.key}
-            label={<StageTabLabel label={st.label} count={stageCount(store, sw, st)} selected={st.key === stage.key} />}
+            label={<StageTabLabel label={st.label} count={tabCount(st)} selected={st.key === stage.key} />}
           />
         ))}
       </Tabs>
 
-      {loaded && error ? (
+      {loaded && error && !searching ? (
         <Alert
           severity="warning"
           sx={{ mb: 2 }}
@@ -260,10 +324,10 @@ function Stages({ sw }) {
       ) : null}
 
       <Panel
-        title={stage.label}
+        title={searching ? `${stage.label} · search` : stage.label}
         flush={listed}
         action={
-          stage.bulk && count > 1 ? (
+          !searching && stage.bulk && count > 1 ? (
             <Button variant="outlined" size="small" onClick={() => open('bulk')}>
               {stage.bulk.replace('{n}', count)}
             </Button>

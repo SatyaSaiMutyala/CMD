@@ -115,6 +115,18 @@ export const api = createApi({
       transformResponse: (data, meta, swId) => pendingFrom(swId, data),
       providesTags: (result, error, swId) => [{ type: 'Pending', id: swId }],
     }),
+    // The same, but only what matches the words, looked for in everything
+    // that software has waiting (not only what its list shows)
+    searchPending: build.query({
+      query: ({ swId, search }) =>
+        `/api/software/${swId}/pending?search=${encodeURIComponent(search)}`,
+      transformResponse: (data, meta, { swId }) => pendingFrom(swId, data),
+      // decided from the results: they are asked for again, like the list
+      providesTags: (result, error, { swId }) => [
+        { type: 'Pending', id: swId },
+      ],
+      keepUnusedDataFor: 5,
+    }),
     // One item in full, with the documents attached to it
     getItem: build.query({
       query: ({ swId, id }) =>
@@ -341,6 +353,7 @@ export const {
   useGetItemQuery,
   useGetContentsQuery,
   useCreateFileLinkMutation,
+  useSearchPendingQuery,
 } = api;
 
 /** Turns an RTK Query error into an Error the screens can show:

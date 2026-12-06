@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, StatusBar, StyleSheet, View } from 'react-native';
+import {
+  Pressable,
+  StatusBar,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
@@ -26,6 +32,7 @@ import {
 } from '../components/common';
 import { Icon } from '../components/icons';
 import { findSoftware } from '../data/registry';
+import { useSearchPendingQuery } from '../store/api';
 import { useHub } from '../store/HubProvider';
 import {
   defaultStage,
@@ -35,8 +42,16 @@ import {
   waitingCount,
   waitingItems,
 } from '../store/selectors';
-import { colors, hairline, ms, mvs, s, shadows } from '../theme';
+import { colors, fontStyle, fs, hairline, ms, mvs, s, shadows } from '../theme';
 import { clockTime } from '../utils/format';
+import {
+  foundCount,
+  foundFor,
+  foundItems,
+  foundTotal,
+  tidy,
+  useSettled,
+} from '../utils/search';
 
 /* ---- a software that is not connected yet ---- */
 
@@ -75,7 +90,12 @@ function NotConnected({ sw, onHome }) {
             color={colors.ink}
             style={[styles.linkTile, styles.linkRight]}
           />
-          <Svg width={ms(52)} height={ms(16)} viewBox="0 0 52 16" style={styles.linkLine}>
+          <Svg
+            width={ms(52)}
+            height={ms(16)}
+            viewBox="0 0 52 16"
+            style={styles.linkLine}
+          >
             <Path
               d="M2 8h48"
               stroke={colors.teal}
@@ -404,25 +424,113 @@ function ReviewView({ sw, stage, tabs, fetching, onStage, onBack, onList }) {
 
 /* ---- the list: every approval of the stage, and "move all" ---- */
 
+/* The search box above the stages. What is typed is looked for by the server
+   in everything this software has waiting (see utils/search.js), so an item
+   far down a long list is found too. */
+function SearchBox({ name, value, onChange }) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={[styles.search, focused || value ? styles.searchOn : null]}>
+      <Icon name="search" size={19} stroke={2.2} color={colors.muted} />
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        placeholder={`Search ${name}`}
+        placeholderTextColor={colors.placeholder}
+        selectionColor={colors.teal}
+        accessibilityLabel={`Search ${name}`}
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="search"
+        maxLength={80}
+        allowFontScaling={false}
+        style={styles.searchInput}
+      />
+      {value ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Clear the search"
+          hitSlop={8}
+          onPress={() => onChange('')}
+          style={styles.searchClear}
+        >
+          <Icon name="x" size={15} stroke={2.8} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/* What the list shows in place of rows while a search is on: still looking,
+   could not look, or nothing found */
+function searchState({ find, sw, count, onRetry }) {
+  if (!find.answered) {
+    return find.found && find.found.error ? (
+      <EmptyState
+        kind="failed"
+        title="Couldn't search"
+        text="The hub couldn't reach it just now. Check your connection, then try again."
+        actionLabel="Try again"
+        onAction={onRetry}
+        style={styles.state}
+      />
+    ) : (
+      'loading'
+    );
+  }
+  if (!count) {
+    return (
+      <View style={styles.none}>
+        <AppText display size={19} weight={800} align="center">
+          {find.matches ? 'No match in this stage' : 'Nothing matches'}
+        </AppText>
+        <AppText size={13.5} lh={1.4} color={colors.muted} align="center">
+          {find.matches
+            ? `“${find.search}” was found in another stage: see the counts above.`
+            : `Nothing waiting for you in ${sw.name} matches “${find.search}”. Decided items are in History.`}
+        </AppText>
+      </View>
+    );
+  }
+  return null;
+}
+
 // Rows drawn when the page opens, and how many more each step after that
 const FIRST_ROWS = 4;
 const MORE_ROWS = 8;
 // The shimmer shows for at least this long, so it never just flickers
 const SHIMMER_MIN_MS = 350;
 
-function ListView({ sw, stage, tabs, fetching, onStage, onBack, onCards }) {
+function ListView({
+  sw,
+  stage,
+  tabs,
+  fetching,
+  find,
+  onStage,
+  onBack,
+  onCards,
+}) {
   const hub = useHub();
   const { store, gone, toast } = hub;
-  const items = waitingItems(store, sw, stage, gone);
-  const count = waitingCount(store, sw, stage, gone);
-  const state = stateOf({
-    store,
-    sw,
-    stage,
-    count,
-    fetching,
-    onRetry: () => hub.reload(sw.id),
-  });
+  const items = find.searching
+    ? foundItems(find.found, sw, stage, gone)
+    : waitingItems(store, sw, stage, gone);
+  const count = find.searching
+    ? foundCount(find.found, sw, stage, gone)
+    : waitingCount(store, sw, stage, gone);
+  const state = find.searching
+    ? searchState({ find, sw, count, onRetry: () => hub.reload(sw.id) })
+    : stateOf({
+        store,
+        sw,
+        stage,
+        count,
+        fetching,
+        onRetry: () => hub.reload(sw.id),
+      });
   const { openSheet, openDetail } = hub;
   // The same two functions for every row, so a row is not drawn again unless
   // its own item changes
@@ -440,7 +548,7 @@ function ListView({ sw, stage, tabs, fetching, onStage, onBack, onCards }) {
   // A long list is drawn a few rows at a time, so the shimmer gives way to
   // the first rows at once and the rest follow without holding anything up
   const [drawn, setDrawn] = useState(FIRST_ROWS);
-  useEffect(() => setDrawn(FIRST_ROWS), [stage.key, fetching]);
+  useEffect(() => setDrawn(FIRST_ROWS), [stage.key, fetching, find.search]);
   useEffect(() => {
     if (fetching || drawn >= items.length) return undefined;
     const timer = setTimeout(() => setDrawn(n => n + MORE_ROWS), 80);
@@ -451,6 +559,7 @@ function ListView({ sw, stage, tabs, fetching, onStage, onBack, onCards }) {
     <Screen
       top={6}
       backdrop={<Disc size={380} color={colors.mint} style={styles.discTop} />}
+      keyboardShouldPersistTaps="handled"
     >
       <ScreenHeader
         onBack={onBack}
@@ -459,6 +568,7 @@ function ListView({ sw, stage, tabs, fetching, onStage, onBack, onCards }) {
         sub={sw.sub}
         right={<ViewSwitch onCards={onCards} />}
       />
+      <SearchBox name={sw.name} value={find.query} onChange={find.setQuery} />
       <StageTabs tabs={tabs} current={stage.key} onSelect={onStage} />
       <Notices
         sw={sw}
@@ -474,7 +584,7 @@ function ListView({ sw, stage, tabs, fetching, onStage, onBack, onCards }) {
         state
       ) : (
         <>
-          {stage.bulk && count > 1 ? (
+          {!find.searching && stage.bulk && count > 1 ? (
             <Pressable
               accessibilityRole="button"
               onPress={() => open('bulk')}
@@ -485,7 +595,12 @@ function ListView({ sw, stage, tabs, fetching, onStage, onBack, onCards }) {
             >
               <View style={styles.bulkCopy}>
                 <Icon name="layers" size={20} stroke={2.2} />
-                <AppText size={15} weight={800} numberOfLines={1} style={styles.shrink}>
+                <AppText
+                  size={15}
+                  weight={800}
+                  numberOfLines={1}
+                  style={styles.shrink}
+                >
                   {stage.bulk.replace('{n}', count)}
                 </AppText>
               </View>
@@ -500,7 +615,9 @@ function ListView({ sw, stage, tabs, fetching, onStage, onBack, onCards }) {
               Swipe a row → approve · ← {anyReject ? 'reject' : 'send back'}
             </AppText>
             <AppText size={12} weight={700} color={colors.muted}>
-              {count} waiting
+              {find.searching
+                ? `${count} ${count === 1 ? 'match' : 'matches'}`
+                : `${count} waiting`}
             </AppText>
           </View>
 
@@ -521,7 +638,13 @@ function ListView({ sw, stage, tabs, fetching, onStage, onBack, onCards }) {
             </View>
           ) : count > items.length ? (
             <AppText size={13} color={colors.muted} align="center">
-              + {count - items.length} more in this stage
+              {find.searching
+                ? `+ ${
+                    count - items.length
+                  } more match. Add a word to narrow it down.`
+                : `+ ${
+                    count - items.length
+                  } more in this stage. Search to find one of them.`}
             </AppText>
           ) : null}
         </>
@@ -535,9 +658,23 @@ function ListView({ sw, stage, tabs, fetching, onStage, onBack, onCards }) {
 export default function SoftwareScreen({ route, navigation }) {
   const sw = findSoftware(route.params.swId);
   const cards = route.params.view === 'cards';
-  const { store, gone, startVisit, reload, clearToast } = useHub();
+  const { store, gone, startVisit, reload, clearToast, setSearch } = useHub();
   // Until a tab is picked, show the first stage that has something pending
   const [picked, setPicked] = useState(null);
+
+  // The search on the list. It is sent a moment after the typing stops, and
+  // the one in use is kept in the store (so a decision made from the results
+  // finds its item) for as long as this list shows it.
+  const [query, setQuery] = useState('');
+  const settled = useSettled(tidy(query));
+  const search = cards || !sw.connected ? '' : settled;
+  // A tab picked while this search was on screen: { search, key }
+  const [pickedFound, setPickedFound] = useState(null);
+  useSearchPendingQuery({ swId: sw.id, search }, { skip: !search });
+  useEffect(() => {
+    setSearch(sw.id, search);
+  }, [setSearch, sw.id, search]);
+  useEffect(() => () => setSearch(), [setSearch]);
 
   // The page opens at once, as shimmering shapes, and asks for a fresh list;
   // the real cards replace the shapes when the answer is in. The
@@ -566,7 +703,30 @@ export default function SoftwareScreen({ route, navigation }) {
   const goHome = () => navigation.goBack();
   if (!sw.connected) return <NotConnected sw={sw} onHome={goHome} />;
 
-  const stageKey = picked || defaultStage(store, sw);
+  const searching = search !== '';
+  const found = foundFor(store, sw, search);
+  const answered = !!(found && found.loaded);
+  const find = {
+    query,
+    setQuery,
+    search,
+    searching,
+    found,
+    answered,
+    matches: answered ? foundTotal(found, sw, gone) : 0,
+  };
+
+  // While searching: the tab picked for this search, else the first stage
+  // with a match, else where the page already was
+  const usual = picked || defaultStage(store, sw);
+  let stageKey = usual;
+  if (searching && answered) {
+    const chosen =
+      pickedFound && pickedFound.search === search ? pickedFound.key : null;
+    const has = key => foundCount(found, sw, { key }, gone) > 0;
+    const first = sw.stages.find(st => has(st.key));
+    stageKey = chosen || (has(usual) ? usual : first ? first.key : usual);
+  }
   const stage = sw.stages.find(x => x.key === stageKey) || sw.stages[0];
   const shared = {
     sw,
@@ -575,10 +735,15 @@ export default function SoftwareScreen({ route, navigation }) {
     tabs: sw.stages.map(st => ({
       key: st.key,
       label: st.short,
-      count: waitingCount(store, sw, st, gone),
+      count: searching
+        ? answered
+          ? foundCount(found, sw, st, gone)
+          : null
+        : waitingCount(store, sw, st, gone),
     })),
     onStage: key => {
-      setPicked(key);
+      if (searching) setPickedFound({ search, key });
+      else setPicked(key);
       clearToast();
     },
     onBack: goHome,
@@ -588,7 +753,7 @@ export default function SoftwareScreen({ route, navigation }) {
   return cards ? (
     <ReviewView {...shared} onList={show('list')} />
   ) : (
-    <ListView {...shared} onCards={show('cards')} />
+    <ListView {...shared} find={find} onCards={show('cards')} />
   );
 }
 
@@ -605,7 +770,12 @@ const styles = StyleSheet.create({
   // not connected
   linkCard: { alignItems: 'center', gap: mvs(12), paddingTop: mvs(28) },
   linkArt: { width: ms(220), height: ms(130) },
-  linkTile: { position: 'absolute', top: ms(35), width: ms(84), height: ms(60) },
+  linkTile: {
+    position: 'absolute',
+    top: ms(35),
+    width: ms(84),
+    height: ms(60),
+  },
   linkLeft: { left: 0 },
   linkRight: { right: 0 },
   linkLine: { position: 'absolute', left: ms(84), top: ms(57) },
@@ -718,6 +888,46 @@ const styles = StyleSheet.create({
     backgroundColor: colors.mint,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: s(10),
+    height: ms(50),
+    borderRadius: ms(25),
+    borderWidth: 2,
+    borderColor: colors.mint,
+    backgroundColor: colors.mint,
+    paddingLeft: s(18),
+    paddingRight: s(8),
+  },
+  searchOn: { borderColor: colors.teal, backgroundColor: colors.white },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    height: '100%',
+    padding: 0,
+    fontSize: fs(15),
+    ...fontStyle(false, 400),
+    color: colors.ink,
+  },
+  searchClear: {
+    width: ms(32),
+    height: ms(32),
+    borderRadius: ms(16),
+    backgroundColor: colors.mint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  none: {
+    backgroundColor: colors.white,
+    borderWidth: hairline,
+    borderColor: colors.line,
+    borderRadius: ms(30),
+    paddingVertical: mvs(34),
+    paddingHorizontal: s(22),
+    gap: mvs(8),
+    marginTop: mvs(10),
   },
   hint: {
     flexDirection: 'row',

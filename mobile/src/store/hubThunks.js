@@ -28,7 +28,7 @@ import {
   sheetOpened,
   toastSet,
 } from './hubSlice';
-import { swPending, totalPending, visibleItems } from './selectors';
+import { findItem, swPending, totalPending } from './selectors';
 
 /* What the hub does — every action a screen or the live socket can trigger.
    Each is a Redux thunk: it reads the store, calls the API through RTK Query
@@ -74,10 +74,18 @@ export const selectHubStore = createSelector(
     api.endpoints.getHistory.select(),
     api.endpoints.getNotifications.select(),
     api.endpoints.getSettings.select(),
+    // The answer to the search in use, if there is one (see utils/search.js)
+    state => state.hub.search,
+    state =>
+      state.hub.search
+        ? api.endpoints.searchPending.select(state.hub.search)(state)
+        : null,
     state => state.hub.settings,
   ],
   (...parts) => {
     const settings = parts.pop();
+    const searchResult = parts.pop();
+    const search = parts.pop();
     const account = parts.pop();
     const notifications = parts.pop();
     const history = parts.pop();
@@ -87,12 +95,18 @@ export const selectHubStore = createSelector(
     });
     return {
       live,
+      found:
+        search && searchResult
+          ? {
+              ...search,
+              ...liveOf(searchResult),
+              fetching: searchResult.status === 'pending',
+            }
+          : null,
       history: history.data || NO_HISTORY,
       // false until the first answer has arrived (the pages shimmer till then)
       historyLoaded: history.data !== undefined,
-      notifications: notifications.data
-        ? notifications.data.items
-        : NO_HISTORY,
+      notifications: notifications.data ? notifications.data.items : NO_HISTORY,
       // more pages on the server, and how many in the whole list are unread
       notificationsMore: !!(notifications.data && notifications.data.hasMore),
       unread: notifications.data ? notifications.data.unread : 0,
@@ -116,9 +130,14 @@ const fetchNow = (endpoint, arg) => dispatch =>
   );
 
 /** Refetch one software's pending list */
-export const reload = swId => dispatch => {
+export const reload = swId => (dispatch, getState) => {
   const sw = findSoftware(swId);
   if (!sw || !sw.connected) return Promise.resolve();
+  // A search in use on that software is asked again too
+  const { search } = getState().hub;
+  if (search && search.swId === swId) {
+    dispatch(fetchNow('searchPending', search));
+  }
   return dispatch(fetchNow('getPending', swId));
 };
 
@@ -269,9 +288,7 @@ export const openSheet =
       dispatch(sheetOpened({ type, swId, stage, count, from }));
       return;
     }
-    const item = visibleItems(selectHubStore(getState()), sw, st).find(
-      i => i.id === id,
-    );
+    const item = findItem(selectHubStore(getState()), sw, st, id);
     if (item) dispatch(sheetOpened({ type, swId, stage, id, item, from }));
   };
 
@@ -341,143 +358,145 @@ export const enablePush = () => async dispatch => {
     was decided is hidden straight away meanwhile. */
 export const confirmSheet =
   (reason, photo, inputs) => async (dispatch, getState) => {
-  const { sheet, sheetBusy } = getState().hub;
-  if (!sheet || sheetBusy) return;
-  const sw = findSoftware(sheet.swId);
-  const st = sw.stages.find(x => x.key === sheet.stage);
-  const hide = (ids, counts) =>
-    dispatch(
-      goneAdded({
-        swId: sw.id,
-        stage: st.key,
-        ids,
-        at: Date.now(),
-        counts: !!counts,
-      }),
-    );
-  // Back to the list the sheet (and the details page under it) came from
-  const close = () => {
-    dispatch(sheetClosed());
-    if (sheet.from === 'details') dispatch(detailClosed());
-  };
-
-  dispatch(sheetBusySet(true));
-  dispatch(sheetErrorSet(null));
-  try {
-    if (sheet.type === 'bulk') {
-      const res = await dispatch(
-        api.endpoints.approveAll.initiate({ swId: sw.id, stage: st.stage }),
-      ).unwrap();
-      const moved = res.moved || [];
-      hide(moved);
+    const { sheet, sheetBusy } = getState().hub;
+    if (!sheet || sheetBusy) return;
+    const sw = findSoftware(sheet.swId);
+    const st = sw.stages.find(x => x.key === sheet.stage);
+    const hide = (ids, counts) =>
       dispatch(
-        toastSet({
+        goneAdded({
           swId: sw.id,
-          tone: 'ok',
-          text: `Moved ${moved.length} to ${st.next}.`,
+          stage: st.key,
+          ids,
+          at: Date.now(),
+          counts: !!counts,
         }),
       );
-      close();
-    } else {
-      const it = sheet.item;
-      const verb = VERBS[sheet.type];
-      const done = await dispatch(
-        api.endpoints.decide.initiate({
-          swId: sw.id,
-          item: { id: it.id, stage: it.stage },
-          verb: verb.send,
-          reason: typeof reason === 'string' ? reason : '',
-          photo: typeof photo === 'string' ? photo : undefined,
-          inputs: inputs && typeof inputs === 'object' ? inputs : undefined,
-        }),
-      ).unwrap();
-      // The item's own words for this decision, where it brings them
-      // (Sales Pulse 2.0)
-      const spec = actionOf(it, sheet.type);
-      // Decided, but still the CMD's at its next desk: it stays in the list
-      // (which refetches now and shows what it asks for next)
-      const stays = !!(done && done.stays);
-      if (!stays) hide([it.id], true);
-      // The source's own word where it has one (AIMS: "Verified" at its first gate)
-      const past =
-        (done && done.verb) ||
-        (sheet.type === 'approve' && st.key === 'rel' ? 'Released' : verb.past);
-      const where = spec
-        ? (done && done.message) || spec.done || 'Recorded in Sales Pulse.'
-        : sheet.type === 'approve'
+    // Back to the list the sheet (and the details page under it) came from
+    const close = () => {
+      dispatch(sheetClosed());
+      if (sheet.from === 'details') dispatch(detailClosed());
+    };
+
+    dispatch(sheetBusySet(true));
+    dispatch(sheetErrorSet(null));
+    try {
+      if (sheet.type === 'bulk') {
+        const res = await dispatch(
+          api.endpoints.approveAll.initiate({ swId: sw.id, stage: st.stage }),
+        ).unwrap();
+        const moved = res.moved || [];
+        hide(moved);
+        dispatch(
+          toastSet({
+            swId: sw.id,
+            tone: 'ok',
+            text: `Moved ${moved.length} to ${st.next}.`,
+          }),
+        );
+        close();
+      } else {
+        const it = sheet.item;
+        const verb = VERBS[sheet.type];
+        const done = await dispatch(
+          api.endpoints.decide.initiate({
+            swId: sw.id,
+            item: { id: it.id, stage: it.stage },
+            verb: verb.send,
+            reason: typeof reason === 'string' ? reason : '',
+            photo: typeof photo === 'string' ? photo : undefined,
+            inputs: inputs && typeof inputs === 'object' ? inputs : undefined,
+          }),
+        ).unwrap();
+        // The item's own words for this decision, where it brings them
+        // (Sales Pulse 2.0)
+        const spec = actionOf(it, sheet.type);
+        // Decided, but still the CMD's at its next desk: it stays in the list
+        // (which refetches now and shows what it asks for next)
+        const stays = !!(done && done.stays);
+        if (!stays) hide([it.id], true);
+        // The source's own word where it has one (AIMS: "Verified" at its first gate)
+        const past =
+          (done && done.verb) ||
+          (sheet.type === 'approve' && st.key === 'rel'
+            ? 'Released'
+            : verb.past);
+        const where = spec
+          ? (done && done.message) || spec.done || 'Recorded in Sales Pulse.'
+          : sheet.type === 'approve'
           ? st.approveDone || `Moved to ${st.next}.`
           : sheet.type === 'verify'
           ? st.verifyDone || 'It now waits for approval.'
           : sheet.type === 'back'
           ? `Returned to ${st.back}.`
           : st.rejectDone || 'Returned to Registered.';
-      // What people know the item by (a test code, an invoice number)
-      const ref = it.ref || it.id;
-      // A software's own sentence stands by itself ("PR781. It is live in
-      // the catalogue."); the default one continues from the reference
-      // ("INS-1140 moved to Tally Entry.")
-      const own =
-        !!spec ||
-        (sheet.type === 'approve' && st.approveDone) ||
-        sheet.type === 'verify' ||
-        (sheet.type === 'reject' && st.rejectDone);
-      if (sheet.from === 'deck') {
-        // The swipe review stays on the sheet and shows the result there
+        // What people know the item by (a test code, an invoice number)
+        const ref = it.ref || it.id;
+        // A software's own sentence stands by itself ("PR781. It is live in
+        // the catalogue."); the default one continues from the reference
+        // ("INS-1140 moved to Tally Entry.")
+        const own =
+          !!spec ||
+          (sheet.type === 'approve' && st.approveDone) ||
+          sheet.type === 'verify' ||
+          (sheet.type === 'reject' && st.rejectDone);
+        if (sheet.from === 'deck') {
+          // The swipe review stays on the sheet and shows the result there
+          dispatch(
+            sheetDoneSet({
+              title: past,
+              text: own
+                ? `${ref}. ${where} Logged against your name.`
+                : `${ref} ${where.charAt(0).toLowerCase()}${where.slice(
+                    1,
+                  )} Logged against your name.`,
+            }),
+          );
+        } else {
+          dispatch(
+            toastSet({
+              swId: sw.id,
+              tone: 'ok',
+              text: `${past} ${ref}. ${where}`,
+              bold: ref,
+            }),
+          );
+          if (stays && sheet.from === 'details') {
+            // The page stays open on the same item, read again: its next
+            // desk's buttons and questions replace the ones just used
+            dispatch(sheetClosed());
+            dispatch(fetchNow('getItem', { swId: sw.id, id: it.id }));
+          } else {
+            close();
+          }
+        }
+      }
+    } catch (e) {
+      if (e && e.status === 409) {
+        // Someone (or an earlier tap) already actioned it: nothing to retry
+        if (sheet.item) hide([sheet.item.id]);
+        close();
         dispatch(
-          sheetDoneSet({
-            title: past,
-            text: own
-              ? `${ref}. ${where} Logged against your name.`
-              : `${ref} ${where.charAt(0).toLowerCase()}${where.slice(
-                  1,
-                )} Logged against your name.`,
+          toastSet({
+            swId: sw.id,
+            tone: 'info',
+            text: `${e.message} Nothing was sent again.`,
+            bold: sheet.item ? sheet.item.ref || sheet.item.id : undefined,
           }),
         );
       } else {
         dispatch(
-          toastSet({
-            swId: sw.id,
-            tone: 'ok',
-            text: `${past} ${ref}. ${where}`,
-            bold: ref,
+          sheetErrorSet({
+            // Status 0 = the server was never reached
+            title:
+              e && e.status === 0
+                ? `Couldn't reach ${sw.name}`
+                : "That didn't go through",
+            text: (e && e.message) || 'Could not complete that. Try again.',
           }),
         );
-        if (stays && sheet.from === 'details') {
-          // The page stays open on the same item, read again: its next
-          // desk's buttons and questions replace the ones just used
-          dispatch(sheetClosed());
-          dispatch(fetchNow('getItem', { swId: sw.id, id: it.id }));
-        } else {
-          close();
-        }
       }
+    } finally {
+      dispatch(sheetBusySet(false));
     }
-  } catch (e) {
-    if (e && e.status === 409) {
-      // Someone (or an earlier tap) already actioned it: nothing to retry
-      if (sheet.item) hide([sheet.item.id]);
-      close();
-      dispatch(
-        toastSet({
-          swId: sw.id,
-          tone: 'info',
-          text: `${e.message} Nothing was sent again.`,
-          bold: sheet.item ? sheet.item.ref || sheet.item.id : undefined,
-        }),
-      );
-    } else {
-      dispatch(
-        sheetErrorSet({
-          // Status 0 = the server was never reached
-          title:
-            e && e.status === 0
-              ? `Couldn't reach ${sw.name}`
-              : "That didn't go through",
-          text: (e && e.message) || 'Could not complete that. Try again.',
-        }),
-      );
-    }
-  } finally {
-    dispatch(sheetBusySet(false));
-  }
-};
+  };

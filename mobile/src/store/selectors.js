@@ -28,6 +28,18 @@ export const visibleItems = (store, sw, st) => {
   return data ? data.items : [];
 };
 
+// One item by its id: in the stage's list, or among what a search found
+// (which may hold an item the list was too long to include)
+export const findItem = (store, sw, st, id) => {
+  const listed = visibleItems(store, sw, st).find(item => item.id === id);
+  if (listed) return listed;
+  const found =
+    store.found && store.found.swId === sw.id
+      ? store.found.stages[st.key]
+      : null;
+  return (found ? found.items.find(item => item.id === id) : null) || null;
+};
+
 // What is waiting on the CMD in one software. A stage marked `quiet` in the
 // registry is work in progress, shown but not a decision waiting (Trust
 // Prism's Version Tracker): it is left out, as the server's reminder leaves it.

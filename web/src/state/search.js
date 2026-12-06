@@ -1,0 +1,34 @@
+import { useEffect, useState } from 'react'
+
+/* Searching one software's approvals (the search box on its page).
+
+   The words are sent to the hub (GET …/pending?search=words), which has the
+   software look through everything it has waiting: an item far down a long
+   list is found though it was never loaded here. What comes back is kept in
+   the store as `store.found`:
+
+     { swId, search, loaded, fetching, error, stages: { [key]: { count, items } } }
+
+   and only while the search box on that software's page has something in it. */
+
+/** The answer to this search of this software, or null while it is not in yet */
+export const foundFor = (store, sw, search) => {
+  const found = store.found
+  return found && search && found.swId === sw.id && found.search === search ? found : null
+}
+
+export const foundStage = (found, st) => (found && found.stages && found.stages[st.key]) || { count: 0, items: [] }
+
+/** How many matched in the whole software */
+export const foundTotal = (found, sw) => sw.stages.reduce((n, st) => n + (foundStage(found, st).count || 0), 0)
+
+/** `value`, a moment after it stops changing; emptied at once (clearing the
+    box should not wait) */
+export function useSettled(value, ms = 350) {
+  const [settled, setSettled] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), value ? ms : 0)
+    return () => clearTimeout(timer)
+  }, [value, ms])
+  return value ? settled : value
+}

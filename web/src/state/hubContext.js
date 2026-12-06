@@ -7,6 +7,7 @@ import {
   detailOpened,
   reminderClosed,
   sheetClosed,
+  searchSet,
   sheetOpened,
   toastCleared,
 } from '../store/hubSlice.js'
@@ -57,6 +58,8 @@ export function useHub() {
       // `inputs`: what the decision asked for besides a reason (Sales Pulse 2.0)
       confirmSheet: (reason, photo, inputs) => dispatch(confirmSheet(reason, photo, inputs)),
       clearToast: () => dispatch(toastCleared()),
+      // The search in use on a software's page: (swId, words), or () to end it
+      setSearch: (swId, search) => dispatch(searchSet(swId && search ? { swId, search } : null)),
 
       // Notifications: the first page again, the next page, and the changes
       // (each resolves to true when the server accepted it)

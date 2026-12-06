@@ -13,7 +13,7 @@ import SelfieStep from './SelfieStep.jsx'
 import { findSoftware } from '../data/registry.js'
 import { fieldProblem, inputsFrom } from '../lib/decisionFields.js'
 import { useHub } from '../state/hubContext.js'
-import { stageCount, visibleItems } from '../state/selectors.js'
+import { findItem, stageCount } from '../state/selectors.js'
 
 function Fact({ label, value }) {
   return (
@@ -195,7 +195,7 @@ function Sheet() {
     confirmLabel = sheetBusy ? 'Moving…' : `Move all ${n}`
     confirmColor = 'primary'
   } else {
-    const item = visibleItems(store, sw, stage).find((i) => i.id === sheet.id)
+    const item = findItem(store, sw, stage, sheet.id)
     if (!item) return null
     // The item's own wording where it has it (Sales Pulse 2.0), else the stage's
     const spec = item.actions && item.actions[sheet.type]
