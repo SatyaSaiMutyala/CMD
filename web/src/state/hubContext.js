@@ -54,7 +54,8 @@ export function useHub() {
       openDetail: (swId, stage, id) => dispatch(detailOpened({ swId, stage, id })),
       closeDetail: () => dispatch(detailClosed()),
       // `photo`: the live selfie, where the decision needs one
-      confirmSheet: (reason, photo) => dispatch(confirmSheet(reason, photo)),
+      // `inputs`: what the decision asked for besides a reason (Sales Pulse 2.0)
+      confirmSheet: (reason, photo, inputs) => dispatch(confirmSheet(reason, photo, inputs)),
       clearToast: () => dispatch(toastCleared()),
 
       // Notifications: the first page again, the next page, and the changes

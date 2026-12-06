@@ -26,6 +26,23 @@ const AIMS_WORDING = {
   rejectDone: 'It is back with the person who raised it.',
 };
 
+// Sales Pulse 2.0: the fallback words for a decision (each item carries its own)
+const SP2_WORDING = {
+  next: 'Decided in Sales Pulse',
+  back: 'The person who raised it',
+  approveTitle: 'APPROVE',
+  confirm: 'Confirm approval',
+  approveFine:
+    'The decision is recorded in Sales Pulse against your name, and the person who raised it is told.',
+  approveDone: 'It is recorded in Sales Pulse.',
+  rejectTitle: 'Reject',
+  rejectTo: 'The person who raised it',
+  rejectFine:
+    'The request is rejected in Sales Pulse, and the person who raised it sees your reason. It is logged against your name.',
+  rejectDone: 'The person who raised it has been told.',
+  rejectLabel: 'Reject',
+};
+
 export const REGISTRY = [
   {
     id: 'ledgertrace',
@@ -237,6 +254,68 @@ export const REGISTRY = [
         approveFine:
           'Approves this asset in TrustMark. Publishing it is done there. Logged against your name.',
         approveDone: 'It is approved in TrustMark.',
+      },
+    ],
+  },
+  {
+    id: 'sp2',
+    mono: 'S2',
+    name: 'Sales Pulse 2.0',
+    sub: 'Sales approvals · seven desks',
+    connected: true,
+    // Everything raised in the new Sales Pulse that management decides. Each
+    // item says for itself what can be done with it and what the decision
+    // needs (see utils/decision.js): the words below are only what is said
+    // where an item brings none.
+    stages: [
+      {
+        key: 'quote',
+        label: 'Special Pricing',
+        short: 'Pricing',
+        done: 'Special pricing is clear',
+        ...SP2_WORDING,
+      },
+      {
+        key: 'camp',
+        label: 'Camp Requests',
+        short: 'Camps',
+        done: 'Camp requests are clear',
+        ...SP2_WORDING,
+      },
+      {
+        key: 'lead',
+        label: 'Pipeline',
+        short: 'Pipeline',
+        done: 'Nothing in the pipeline waits for you',
+        ...SP2_WORDING,
+      },
+      {
+        key: 'proposal',
+        label: 'Proposals',
+        short: 'Proposals',
+        done: 'Proposals are clear',
+        ...SP2_WORDING,
+      },
+      {
+        key: 'credit',
+        label: 'Credit Limits',
+        short: 'Credit',
+        done: 'Credit limits are clear',
+        ...SP2_WORDING,
+      },
+      {
+        key: 'partner',
+        label: 'Partnering Requests',
+        short: 'Partnering',
+        done: 'Partnering requests are clear',
+        ...SP2_WORDING,
+      },
+      {
+        key: 'test',
+        label: 'Add Test Requests',
+        short: 'Tests',
+        done: 'Add Test requests are clear',
+        ...SP2_WORDING,
       },
     ],
   },

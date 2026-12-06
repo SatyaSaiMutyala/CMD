@@ -135,7 +135,7 @@ function ApprovalItem({ item, onAction, onDetails: showDetails }) {
         {onSendBack ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Send back ${ref}`}
+            accessibilityLabel={`${item.backLabel || 'Send back'} ${ref}`}
             onPress={pick(onSendBack)}
             style={[styles.action, styles.actionBack]}
           >

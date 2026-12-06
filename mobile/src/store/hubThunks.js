@@ -4,6 +4,7 @@ import { REGISTRY, findSoftware } from '../data/registry';
 import { openHome, openSoftware } from '../navigation/navigationRef';
 import { buzz, chime } from '../services/feedback';
 import { registerForPush, registeredPushToken } from '../services/push';
+import { actionOf } from '../utils/decision';
 import {
   DND_DEFAULTS,
   REMINDER_DEFAULT,
@@ -338,7 +339,8 @@ export const enablePush = () => async dispatch => {
 /** Confirm the open sheet: send the decision, then say what happened.
     The lists and the history refetch by themselves (RTK Query tags); what
     was decided is hidden straight away meanwhile. */
-export const confirmSheet = (reason, photo) => async (dispatch, getState) => {
+export const confirmSheet =
+  (reason, photo, inputs) => async (dispatch, getState) => {
   const { sheet, sheetBusy } = getState().hub;
   if (!sheet || sheetBusy) return;
   const sw = findSoftware(sheet.swId);
@@ -386,15 +388,23 @@ export const confirmSheet = (reason, photo) => async (dispatch, getState) => {
           verb: verb.send,
           reason: typeof reason === 'string' ? reason : '',
           photo: typeof photo === 'string' ? photo : undefined,
+          inputs: inputs && typeof inputs === 'object' ? inputs : undefined,
         }),
       ).unwrap();
-      hide([it.id], true);
+      // The item's own words for this decision, where it brings them
+      // (Sales Pulse 2.0)
+      const spec = actionOf(it, sheet.type);
+      // Decided, but still the CMD's at its next desk: it stays in the list
+      // (which refetches now and shows what it asks for next)
+      const stays = !!(done && done.stays);
+      if (!stays) hide([it.id], true);
       // The source's own word where it has one (AIMS: "Verified" at its first gate)
       const past =
         (done && done.verb) ||
         (sheet.type === 'approve' && st.key === 'rel' ? 'Released' : verb.past);
-      const where =
-        sheet.type === 'approve'
+      const where = spec
+        ? (done && done.message) || spec.done || 'Recorded in Sales Pulse.'
+        : sheet.type === 'approve'
           ? st.approveDone || `Moved to ${st.next}.`
           : sheet.type === 'verify'
           ? st.verifyDone || 'It now waits for approval.'
@@ -407,6 +417,7 @@ export const confirmSheet = (reason, photo) => async (dispatch, getState) => {
       // the catalogue."); the default one continues from the reference
       // ("INS-1140 moved to Tally Entry.")
       const own =
+        !!spec ||
         (sheet.type === 'approve' && st.approveDone) ||
         sheet.type === 'verify' ||
         (sheet.type === 'reject' && st.rejectDone);
@@ -431,7 +442,14 @@ export const confirmSheet = (reason, photo) => async (dispatch, getState) => {
             bold: ref,
           }),
         );
-        close();
+        if (stays && sheet.from === 'details') {
+          // The page stays open on the same item, read again: its next
+          // desk's buttons and questions replace the ones just used
+          dispatch(sheetClosed());
+          dispatch(fetchNow('getItem', { swId: sw.id, id: it.id }));
+        } else {
+          close();
+        }
       }
     }
   } catch (e) {

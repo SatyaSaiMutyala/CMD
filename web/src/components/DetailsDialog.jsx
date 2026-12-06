@@ -13,6 +13,7 @@ import { findSoftware } from '../data/registry.js'
 import { useHub } from '../state/hubContext.js'
 import { useCreateFileLinkMutation, useGetItemQuery } from '../store/api.js'
 import AssetPreview from './AssetPreview.jsx'
+import { ToneChip } from './bits.jsx'
 import ZipContents from './ZipContents.jsx'
 
 function Section({ title, children }) {
@@ -27,6 +28,63 @@ function Section({ title, children }) {
 }
 
 const rowSx = (first) => ({ py: 1, borderTop: first ? 0 : '1px solid', borderColor: 'hub.line2' })
+
+const BADGE_TONES = ['ok', 'bad', 'warn', 'info', 'accent']
+
+/* One section of an item that lays itself out (Sales Pulse 2.0): label and
+   value rows, small cards with a status on each, or a paragraph. */
+function ItemSection({ section }) {
+  return (
+    <Section title={section.title}>
+      {section.rows.map((row, i) => (
+        <Stack key={`${row.label}-${i}`} direction="row" sx={{ justifyContent: 'space-between', gap: 2, ...rowSx(!i) }}>
+          <Typography variant="body2" sx={{ color: 'text.secondary', flexShrink: 0, maxWidth: '45%' }}>
+            {row.label}
+          </Typography>
+          <Box sx={{ textAlign: 'right', minWidth: 0 }}>
+            <Typography variant="body2" sx={{ fontWeight: 700, wordBreak: 'break-word' }}>
+              {row.value}
+            </Typography>
+            {row.sub ? (
+              <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }}>
+                {row.sub}
+              </Typography>
+            ) : null}
+          </Box>
+        </Stack>
+      ))}
+      {section.blocks.length ? (
+        <Stack spacing={1} sx={{ mt: section.rows.length ? 1 : 0 }}>
+          {section.blocks.map((block, i) => (
+            <Box key={`${block.title}-${i}`} sx={{ px: 1.5, py: 1.25, border: '1px solid', borderColor: 'hub.line2', borderRadius: '8px' }}>
+              <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5 }}>
+                <Typography variant="body2" sx={{ fontWeight: 700, wordBreak: 'break-word' }}>
+                  {block.title}
+                </Typography>
+                {block.badge ? <ToneChip tone={BADGE_TONES.includes(block.tone) ? block.tone : 'neutral'}>{block.badge}</ToneChip> : null}
+              </Stack>
+              {block.lines.map((text, n) => (
+                <Typography key={n} variant="body2" sx={{ color: 'text.secondary', mt: 0.25, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                  {text}
+                </Typography>
+              ))}
+            </Box>
+          ))}
+        </Stack>
+      ) : null}
+      {section.text ? (
+        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+          {section.text}
+        </Typography>
+      ) : null}
+      {section.note ? (
+        <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 1 }}>
+          {section.note}
+        </Typography>
+      ) : null}
+    </Section>
+  )
+}
 
 /* One approval in full: the figures behind it, the note from the desk that
    raised it, the attached documents (each opens in a new tab) and the latest
@@ -106,6 +164,15 @@ function Details() {
             <AssetPreview preview={data.preview} name={data.party} />
           </Grid>
         ) : null}
+        {data.sections ? (
+          <Grid size={{ xs: 12, md: 7 }}>
+            <Stack spacing={2.5}>
+              {data.sections.map((section, i) => (
+                <ItemSection key={`${section.title}-${i}`} section={section} />
+              ))}
+            </Stack>
+          </Grid>
+        ) : (
         <Grid size={{ xs: 12, md: 6 }}>
           <Section title={data.factsTitle || 'Figures'}>
             {data.facts.map(([label, value], i) => (
@@ -120,8 +187,11 @@ function Details() {
             ))}
           </Section>
         </Grid>
-        <Grid size={{ xs: 12, md: 6 }}>
+        )}
+        <Grid size={{ xs: 12, md: data.sections ? 5 : 6 }}>
           <Stack spacing={2.5}>
+            {/* An item with nothing attached (most Sales Pulse 2.0 kinds) has no Documents heading */}
+            {data.sections && !data.documents.length ? null : (
             <Section title={data.documentsTitle || 'Documents'}>
               {data.documents.length ? (
                 data.documents.map((doc, i) => (
@@ -181,6 +251,7 @@ function Details() {
                 </Alert>
               ) : null}
             </Section>
+            )}
 
             {data.notes ? (
               <Section title="Note">
@@ -222,7 +293,26 @@ function Details() {
         <Button onClick={closeDetail} sx={{ mr: 'auto' }}>
           Close
         </Button>
-        {data ? (
+        {data && data.actions ? (
+          // The item words its own decisions, and offers only those it allows
+          <>
+            {data.canReject ? (
+              <Button variant={data.canSendBack ? 'text' : 'outlined'} color="error" onClick={() => decide('reject')}>
+                {data.rejectLabel || 'Reject'}
+              </Button>
+            ) : null}
+            {data.canSendBack ? (
+              <Button variant="outlined" color="error" onClick={() => decide('back')}>
+                {data.backLabel || 'Send back'}
+              </Button>
+            ) : null}
+            {data.canApprove ? (
+              <Button variant="contained" color="success" onClick={() => decide('approve')}>
+                {data.approve || 'Approve'}
+              </Button>
+            ) : null}
+          </>
+        ) : data ? (
           <>
             {data.canSendBack === false ? (
               <Button variant="outlined" color="error" onClick={() => decide('reject')}>

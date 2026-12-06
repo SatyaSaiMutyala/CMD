@@ -45,6 +45,12 @@ module.exports = {
     key: process.env.SP365_API_KEY || process.env.HUB_API_KEY || '',
     timeoutMs: Number(process.env.SP365_TIMEOUT_MS) || 15000,
   },
+  // Sales Pulse 2.0 (the new Sales Pulse): where its /api/cmdhub/* lives, and the key it expects from us.
+  sp2: {
+    url: process.env.SP2_API_URL || '',
+    key: process.env.SP2_API_KEY || process.env.HUB_API_KEY || '',
+    timeoutMs: Number(process.env.SP2_TIMEOUT_MS) || 20000,
+  },
   // TrustMark: where its /api/cmdhub/* lives, and the key it expects from us.
   prism: {
     url: process.env.PRISM_API_URL || '',

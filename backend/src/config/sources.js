@@ -35,6 +35,20 @@ const SOURCES = [
     stages: { contract: 'Pending Approval', quote: 'Price Quote Approval' },
   },
   {
+    id: 'sp2',
+    name: 'Sales Pulse 2.0',
+    // The seven kinds of approval there, by the key Sales Pulse sends.
+    stages: {
+      quote: 'Special Pricing',
+      camp: 'Camp Requests',
+      lead: 'Pipeline',
+      proposal: 'Proposals',
+      credit: 'Credit Limits',
+      partner: 'Partnering Requests',
+      test: 'Add Test Requests',
+    },
+  },
+  {
     id: 'prism',
     name: 'TrustMark',
     // The CMD's two tabs there, by the key TrustMark sends.

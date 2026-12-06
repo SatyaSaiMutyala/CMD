@@ -293,7 +293,7 @@ export const refreshPushStatus = () => async (dispatch) => dispatch(pushSet(awai
 
 /** Confirm the open sheet: send the decision, then say what happened.
     The lists and the history refetch by themselves (RTK Query tags). */
-export const confirmSheet = (reason, photo) => async (dispatch, getState) => {
+export const confirmSheet = (reason, photo, inputs) => async (dispatch, getState) => {
   const { sheet, sheetBusy } = getState().hub
   if (!sheet || sheetBusy) return
   const sw = findSoftware(sheet.swId)
@@ -321,6 +321,7 @@ export const confirmSheet = (reason, photo) => async (dispatch, getState) => {
           verb: verb.send,
           reason: typeof reason === 'string' ? reason : '',
           photo: typeof photo === 'string' ? photo : undefined,
+          inputs: inputs && Object.keys(inputs).length ? inputs : undefined,
         }),
       ).unwrap()
       // The source's own word where it has one (AIMS: "Verified" at its first gate)
@@ -333,8 +334,12 @@ export const confirmSheet = (reason, photo) => async (dispatch, getState) => {
             : sheet.type === 'back'
               ? `Returned to ${st.back}.`
               : st.rejectDone || 'Returned to Registered.'
+      // An item that words its own decisions (Sales Pulse 2.0) says how each
+      // one ends too; failing that, what the source answered
+      const spec = it.actions && it.actions[sheet.type]
+      const ended = spec ? spec.done || (done && done.message) || '' : where
       // What people know the item by (a test code, an invoice number)
-      dispatch(toastSet({ swId: sw.id, text: `${past} ${it.ref || it.id}. ${where}` }))
+      dispatch(toastSet({ swId: sw.id, text: `${past} ${it.ref || it.id}. ${ended}`.trim() }))
     }
     dispatch(sheetClosed())
   } catch (e) {

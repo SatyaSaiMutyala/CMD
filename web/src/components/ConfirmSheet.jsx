@@ -1,13 +1,17 @@
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import Checkbox from '@mui/material/Checkbox'
 import Dialog from '@mui/material/Dialog'
+import FormControlLabel from '@mui/material/FormControlLabel'
+import MenuItem from '@mui/material/MenuItem'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useState } from 'react'
 import SelfieStep from './SelfieStep.jsx'
 import { findSoftware } from '../data/registry.js'
+import { fieldProblem, inputsFrom } from '../lib/decisionFields.js'
 import { useHub } from '../state/hubContext.js'
 import { stageCount, visibleItems } from '../state/selectors.js'
 
@@ -74,6 +78,88 @@ const KINDS = {
   }),
 }
 
+/* An item that words its own decisions (Sales Pulse 2.0): the title, where it
+   goes next, the small print, and what the decision asks for */
+const COLORS = { approve: 'success', back: 'error', reject: 'error' }
+const fromSpec = (type, spec) => ({
+  eyebrow: String(spec.title || spec.label || '').toLowerCase().replace(/^./, (c) => c.toUpperCase()),
+  toLabel: type === 'approve' ? 'Then' : 'Goes to',
+  to: spec.to || '',
+  fine: spec.fine || '',
+  confirmLabel: spec.label || 'Confirm',
+  confirmColor: COLORS[type] || 'primary',
+  reason: spec.reason || null,
+  fields: spec.fields || [],
+})
+
+/* What a decision asks for besides a reason: boxes to tick, a number, one of
+   a few choices, a line of text. `problem` marks the one that is wrong. */
+function DecisionFields({ fields, values, onChange, problem, disabled }) {
+  return (
+    <Stack spacing={1.25}>
+      {fields.map((field) => {
+        const wrong = problem && problem.key === field.key
+        if (field.type === 'check') {
+          return (
+            <FormControlLabel
+              key={field.key}
+              disabled={disabled}
+              sx={{ alignItems: 'flex-start', m: 0, color: wrong ? 'error.main' : 'text.primary' }}
+              control={
+                <Checkbox
+                  size="small"
+                  checked={values[field.key] === true}
+                  onChange={(e) => onChange(field.key, e.target.checked)}
+                  sx={{ py: 0.25, pl: 0, color: wrong ? 'error.main' : undefined }}
+                />
+              }
+              label={<Typography variant="body2">{field.label}</Typography>}
+            />
+          )
+        }
+        const common = {
+          label: field.label,
+          value: values[field.key] === undefined ? '' : values[field.key],
+          onChange: (e) => onChange(field.key, e.target.value),
+          required: !!field.required,
+          error: !!wrong,
+          helperText: wrong ? problem.message : field.hint || undefined,
+          disabled,
+          fullWidth: true,
+          size: 'small',
+        }
+        if (field.type === 'choice') {
+          return (
+            <TextField key={field.key} select {...common}>
+              {(field.options || []).map((option) => (
+                <MenuItem key={option} value={option} sx={{ whiteSpace: 'normal' }}>
+                  {option}
+                </MenuItem>
+              ))}
+            </TextField>
+          )
+        }
+        if (field.type === 'number') {
+          return (
+            <TextField
+              key={field.key}
+              {...common}
+              type="number"
+              slotProps={{ htmlInput: { min: field.min, max: field.max, inputMode: 'decimal' } }}
+            />
+          )
+        }
+        return <TextField key={field.key} {...common} slotProps={{ htmlInput: { maxLength: 2000 } }} />
+      })}
+      {problem && fields.some((f) => f.key === problem.key && f.type === 'check') ? (
+        <Typography variant="caption" sx={{ color: 'error.main' }}>
+          {problem.message}
+        </Typography>
+      ) : null}
+    </Stack>
+  )
+}
+
 /* Confirms an approve, a verification, a send-back, a rejection or a "move all". Nothing is sent until
    the confirm button is pressed. Bottom sheet on phones, centred dialog on desktop. */
 export default function ConfirmSheet() {
@@ -90,6 +176,11 @@ function Sheet() {
   // The live selfie, for the one decision that needs it (see SelfieStep.jsx)
   const [photo, setPhoto] = useState(null)
   let selfie = false
+  // What the decision asks for besides a reason, where the item says so
+  const [values, setValues] = useState({})
+  const [problem, setProblem] = useState(null)
+  let fields = []
+  let longReason = false
 
   const sw = findSoftware(sheet.swId)
   const stage = sw.stages.find((x) => x.key === sheet.stage)
@@ -106,7 +197,12 @@ function Sheet() {
   } else {
     const item = visibleItems(store, sw, stage).find((i) => i.id === sheet.id)
     if (!item) return null
-    const kind = KINDS[sheet.type](stage, sw)
+    // The item's own wording where it has it (Sales Pulse 2.0), else the stage's
+    const spec = item.actions && item.actions[sheet.type]
+    if (item.actions && !spec) return null
+    const kind = spec ? fromSpec(sheet.type, spec) : KINDS[sheet.type](stage, sw)
+    fields = kind.fields || []
+    longReason = !!spec
     eyebrow = kind.eyebrow
     headline = item.decides || item.balance || item.amount
     line = item.party
@@ -132,12 +228,15 @@ function Sheet() {
 
   const submit = () => {
     const text = reason.trim()
+    const wrong = fieldProblem(fields, values)
+    setProblem(wrong)
+    if (wrong) return
     if (reasonField && reasonField.required && !text) {
       setMissing(true)
       return
     }
     if (selfie && !photo) return
-    confirmSheet(text, selfie ? photo : undefined)
+    confirmSheet(text, selfie ? photo : undefined, fields.length ? inputsFrom(fields, values) : undefined)
   }
 
   return (
@@ -175,12 +274,26 @@ function Sheet() {
         </Box>
         {facts ? (
           <Box sx={{ borderTop: '1px solid', borderColor: 'hub.line2' }}>
-            {facts.map(([label, value]) => (
-              <Fact key={label} label={label} value={value} />
-            ))}
+            {facts
+              .filter(([, value]) => value)
+              .map(([label, value]) => (
+                <Fact key={label} label={label} value={value} />
+              ))}
           </Box>
         ) : null}
         {selfie ? <SelfieStep value={photo} onChange={setPhoto} disabled={sheetBusy} /> : null}
+        {fields.length ? (
+          <DecisionFields
+            fields={fields}
+            values={values}
+            problem={problem}
+            disabled={sheetBusy}
+            onChange={(key, value) => {
+              setValues((now) => ({ ...now, [key]: value }))
+              setProblem(null)
+            }}
+          />
+        ) : null}
         {reasonField ? (
           <TextField
             label={reasonField.label}
@@ -189,16 +302,16 @@ function Sheet() {
               setReason(e.target.value)
               setMissing(false)
             }}
-            placeholder={reasonField.placeholder || 'What should be corrected?'}
+            placeholder={reasonField.placeholder || (longReason ? '' : 'What should be corrected?')}
             required={reasonField.required}
             error={missing}
-            helperText={missing ? reasonField.missing || 'Give a reason for the rejection.' : ' '}
+            helperText={missing ? reasonField.missing || (longReason ? 'Write this first.' : 'Give a reason for the rejection.') : ' '}
             disabled={sheetBusy}
             multiline
             minRows={2}
             fullWidth
-            autoFocus={!selfie}
-            slotProps={{ htmlInput: { maxLength: 300 } }}
+            autoFocus={!selfie && !fields.length}
+            slotProps={{ htmlInput: { maxLength: longReason ? 2000 : 300 } }}
           />
         ) : null}
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>

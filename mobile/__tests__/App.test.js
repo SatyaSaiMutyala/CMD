@@ -329,7 +329,7 @@ test('signing in opens the hub with the live pending total from the server', asy
   expect(text).toContain('2pending');
   expect(text).toContain('Start swipe review');
   expect(text).toContain('LedgerTrace');
-  expect(text).toContain('5/5Systems connected');
+  expect(text).toContain('6/6Systems connected');
   expect(text).toContain('eDOS');
   expect(text).toContain('Sales Pulse 365');
 

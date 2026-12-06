@@ -58,9 +58,16 @@ export default function ApprovalCard({ item, onApprove, onVerify, onSendBack, on
           </>
         ) : (
           <>
-            <Typography variant="display" sx={{ fontSize: '1.5rem' }}>
-              {item.amount}
-            </Typography>
+            <Box>
+              <Typography variant="display" sx={{ fontSize: '1.5rem' }}>
+                {item.amount}
+              </Typography>
+              {item.amountNote ? (
+                <Typography variant="body2" sx={{ color: 'hub.faint' }}>
+                  {item.amountNote}
+                </Typography>
+              ) : null}
+            </Box>
             <Stack direction="row" sx={{ gap: 0.75, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
               {item.tags.map((tag) => (
                 <ToneChip key={tag} tone="warn">
@@ -87,16 +94,18 @@ export default function ApprovalCard({ item, onApprove, onVerify, onSendBack, on
       <Stack direction="row" spacing={1.25} sx={{ mt: onDetails ? 0 : 'auto', pt: 0.5 }}>
         {onSendBack ? (
           <Button variant="outlined" color="error" onClick={onSendBack} sx={{ flex: 1 }}>
-            Send back
+            {item.backLabel || 'Send back'}
           </Button>
         ) : onReject ? (
           <Button variant="outlined" color="error" onClick={onReject} sx={{ flex: 1 }}>
-            {rejectLabel || 'Reject'}
+            {item.rejectLabel || rejectLabel || 'Reject'}
           </Button>
         ) : null}
-        <Button variant="contained" color="success" onClick={onApprove} sx={{ flex: 1.4, fontWeight: 600 }}>
-          {item.approve}
-        </Button>
+        {item.canApprove === false ? null : (
+          <Button variant="contained" color="success" onClick={onApprove} sx={{ flex: 1.4, fontWeight: 600 }}>
+            {item.approve}
+          </Button>
+        )}
       </Stack>
       {onVerify ? (
         <Button variant="outlined" color="primary" onClick={onVerify}>
@@ -105,7 +114,7 @@ export default function ApprovalCard({ item, onApprove, onVerify, onSendBack, on
       ) : null}
       {onReject && onSendBack ? (
         <Button variant="text" color="error" size="small" onClick={onReject} sx={{ alignSelf: 'center' }}>
-          {rejectLabel || 'Reject and return to Registered'}
+          {item.rejectLabel || rejectLabel || 'Reject and return to Registered'}
         </Button>
       ) : null}
     </Paper>

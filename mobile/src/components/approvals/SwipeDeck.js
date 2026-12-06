@@ -111,7 +111,9 @@ function Face({ item, sw, stage, left, more }) {
         <View style={styles.hint}>
           <Icon name="chevronsLeft" size={14} stroke={2.4} color={colors.muted} />
           <AppText size={12} weight={700} color={colors.muted}>
-            {left === 'reject' ? item.rejectLabel || 'Reject' : 'Send back'}
+            {left === 'reject'
+              ? item.rejectLabel || 'Reject'
+              : item.backLabel || 'Send back'}
           </AppText>
         </View>
         {more ? (

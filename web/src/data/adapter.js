@@ -231,11 +231,53 @@ const fromPrism = (card) => {
   }
 }
 
+/* One item from Sales Pulse 2.0 -> one approval item. Seven kinds share one
+   shape, and each item says what can be done with it: `actions` holds, for
+   approve / back / reject, either null (not offered) or the wording of that
+   decision and what it asks for (a reason, boxes to tick, a score). */
+const sp2Actions = (card) => {
+  const a = card.actions || {}
+  return { approve: a.approve || null, back: a.sendback || null, reject: a.reject || null }
+}
+const fromSalesPulse2 = (card) => {
+  const actions = sp2Actions(card)
+  const sent = shortDay(card.at)
+  const due = sent ? `Sent ${sent}` : ''
+  // No money to approve on some (a deal's step, a test request): the card's
+  // figure is then where it stands
+  const headline = card.amount_text || card.headline || card.type || ''
+  return {
+    id: card.id,
+    ref: card.ref,
+    stage: card.stage,
+    note: card.by ? `Raised by ${card.by}` : '',
+    party: card.name || card.type || '',
+    amount: headline,
+    amountNote: card.amount_text ? card.amount_note || '' : '',
+    balance: '',
+    decides: headline,
+    auto: [card.need, card.sub].filter(Boolean).join(' · '),
+    tags: (card.tags || []).filter(Boolean),
+    type: card.type || '',
+    due,
+    dueLong: due,
+    overdue: false,
+    approve: actions.approve ? actions.approve.label : '',
+    canApprove: !!actions.approve,
+    canReject: !!actions.reject,
+    canSendBack: !!actions.back,
+    backLabel: actions.back ? actions.back.label : '',
+    rejectLabel: actions.reject ? actions.reject.label : '',
+    actions,
+  }
+}
+
 const MAPPERS = {
   ledgertrace: fromLedgerTrace,
   edos: fromEdos,
   aims: fromAims,
   sp365: fromSalesPulse,
+  sp2: fromSalesPulse2,
   prism: fromPrism,
 }
 
@@ -411,11 +453,60 @@ const detailFromPrism = (item) => ({
   canSendBack: item.stage !== 'draft',
 })
 
+/* One Sales Pulse 2.0 item in full -> what the details view shows. Sales
+   Pulse sends the item the way its own screen lays it out, as sections:
+     { title, rows: [{ label, value, sub }] }                 label and value
+     { title, blocks: [{ title, badge, tone, lines }], note } small cards
+     { title, text }                                          a paragraph    */
+const detailFromSalesPulse2 = (item) => {
+  const card = fromSalesPulse2(item)
+  const sections = (item.sections || [])
+    .map((s) => ({
+      title: s.title || '',
+      rows: (s.rows || []).filter((r) => r && (r.value || r.sub)).map((r) => ({ label: r.label || '', value: r.value || '', sub: r.sub || '' })),
+      blocks: (s.blocks || []).map((b) => ({
+        title: b.title || '',
+        badge: b.badge || '',
+        tone: b.tone || '',
+        lines: (b.lines || []).filter(Boolean),
+      })),
+      text: s.text || '',
+      note: s.note || '',
+    }))
+    .filter((s) => s.rows.length || s.blocks.length || s.text || s.note)
+  return {
+    id: item.id,
+    ref: item.ref,
+    party: card.party,
+    stageName: item.stage_name,
+    sections,
+    facts: [],
+    notes: '',
+    documents: (item.documents || []).map((d) => ({
+      id: d.id,
+      name: d.name,
+      group: d.group || '',
+      size: d.size || '',
+      source: d.source || '',
+    })),
+    documentsNote: '',
+    activity: (item.activity || []).slice(0, 12).map((a) => ({ at: a.at, who: a.who, msg: a.msg })),
+    approve: card.approve,
+    canApprove: card.canApprove,
+    canReject: card.canReject,
+    canSendBack: card.canSendBack,
+    backLabel: card.backLabel,
+    rejectLabel: card.rejectLabel,
+    actions: card.actions,
+  }
+}
+
 const DETAIL_MAPPERS = {
   ledgertrace: detailFromLedgerTrace,
   edos: detailFromEdos,
   aims: detailFromAims,
   sp365: detailFromSalesPulse,
+  sp2: detailFromSalesPulse2,
   prism: detailFromPrism,
 }
 

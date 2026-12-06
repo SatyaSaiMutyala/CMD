@@ -19,7 +19,8 @@ import { ToneChip } from './bits.jsx'
 
    Each handler is called with the item. `onSendBack`, `onReject` and
    `onVerify` are asked per item (`item.canSendBack`, `item.canReject`,
-   `item.canVerify`), as on the card. */
+   `item.canVerify`), as on the card. An item may word its own buttons
+   (`item.backLabel`, `item.rejectLabel`: Sales Pulse 2.0). */
 export default function ApprovalTable({ items, onApprove, onVerify, onSendBack, onReject, onDetails, rejectLabel }) {
   return (
     <TableContainer>
@@ -85,6 +86,10 @@ export default function ApprovalTable({ items, onApprove, onVerify, onSendBack, 
                     <Typography variant="body2" sx={{ color: 'hub.faint' }}>
                       of {item.amount}
                     </Typography>
+                  ) : item.amountNote ? (
+                    <Typography variant="body2" sx={{ color: 'hub.faint' }}>
+                      {item.amountNote}
+                    </Typography>
                   ) : null}
                 </TableCell>
 
@@ -104,12 +109,12 @@ export default function ApprovalTable({ items, onApprove, onVerify, onSendBack, 
                     ) : null}
                     {item.canReject ? (
                       <Button variant={canSendBack ? 'text' : 'outlined'} color="error" size="small" onClick={() => onReject(item)}>
-                        {canSendBack ? 'Reject' : rejectLabel || 'Reject'}
+                        {item.rejectLabel || (canSendBack ? 'Reject' : rejectLabel || 'Reject')}
                       </Button>
                     ) : null}
                     {canSendBack ? (
                       <Button variant="outlined" color="error" size="small" onClick={() => onSendBack(item)}>
-                        Send back
+                        {item.backLabel || 'Send back'}
                       </Button>
                     ) : null}
                     {/* AIMS: still at the first sign-off, so it can be verified only */}
@@ -118,15 +123,17 @@ export default function ApprovalTable({ items, onApprove, onVerify, onSendBack, 
                         Verify
                       </Button>
                     ) : null}
-                    <Button
-                      variant="contained"
-                      color="success"
-                      size="small"
-                      onClick={() => onApprove(item)}
-                      sx={{ fontWeight: 600, minWidth: 96 }}
-                    >
-                      {item.approve}
-                    </Button>
+                    {item.canApprove === false ? null : (
+                      <Button
+                        variant="contained"
+                        color="success"
+                        size="small"
+                        onClick={() => onApprove(item)}
+                        sx={{ fontWeight: 600, minWidth: 96 }}
+                      >
+                        {item.approve}
+                      </Button>
+                    )}
                   </Stack>
                 </TableCell>
               </TableRow>

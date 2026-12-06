@@ -19,6 +19,7 @@ import { useCreateFileLinkMutation, useGetItemQuery } from '../../store/api';
 import { useHub } from '../../store/HubProvider';
 import { visibleItems } from '../../store/selectors';
 import { colors, hairline, ms, mvs, s, shadows } from '../../theme';
+import { actionOf, needsSheet, slideLabel } from '../../utils/decision';
 import { amountOf } from '../../utils/format';
 import {
   AppText,
@@ -112,6 +113,89 @@ function DocCard({ doc, tint, busy, disabled, picture, onPress, onLongPress }) {
   );
 }
 
+const TONES = { ok: 'badgeOk', bad: 'badgeBad', warn: 'badgeWarn' };
+
+/* One section of a page a source sends ready-made (Sales Pulse 2.0): a list
+   of facts, a set of small cards, or a paragraph. See data/adapter.js. */
+function Section({ section }) {
+  if (section.kind === 'text') {
+    return (
+      <View style={styles.note}>
+        <Eyebrow track={0.08}>{section.title.toUpperCase()}</Eyebrow>
+        <AppText size={14.5} lh={1.55} weight={500}>
+          {section.text}
+        </AppText>
+      </View>
+    );
+  }
+  return (
+    <Card>
+      <AppText display size={18} weight={800} style={styles.figuresHead}>
+        {section.title}
+      </AppText>
+      {section.kind === 'rows'
+        ? section.rows.map((row, i, all) => (
+            <View
+              key={`${row.label}-${i}`}
+              style={[
+                styles.figure,
+                i === all.length - 1 ? styles.figureLast : null,
+              ]}
+            >
+              <AppText size={13.5} color={colors.muted} style={styles.rowLabel}>
+                {row.label}
+              </AppText>
+              <View style={styles.rowValue}>
+                <AppText size={14} weight={700} align="right">
+                  {row.value}
+                </AppText>
+                {row.sub ? (
+                  <AppText size={12} color={colors.muted} align="right">
+                    {row.sub}
+                  </AppText>
+                ) : null}
+              </View>
+            </View>
+          ))
+        : null}
+      {section.kind === 'blocks' ? (
+        <View style={styles.blocks}>
+          {section.blocks.map((block, i) => (
+            <View key={`${block.title}-${i}`} style={styles.block}>
+              <View style={styles.blockHead}>
+                <AppText size={14} lh={1.3} weight={800} style={styles.grow}>
+                  {block.title}
+                </AppText>
+                {block.badge ? (
+                  <View style={[styles.badge, styles[TONES[block.tone]]]}>
+                    <AppText
+                      size={11.5}
+                      weight={800}
+                      color={block.tone === 'bad' ? colors.white : colors.ink}
+                    >
+                      {block.badge}
+                    </AppText>
+                  </View>
+                ) : null}
+              </View>
+              {block.lines.map((line, n) => (
+                <AppText key={n} size={13} lh={1.45} color={colors.muted}>
+                  {line}
+                </AppText>
+              ))}
+            </View>
+          ))}
+          {section.note ? (
+            <AppText size={13} lh={1.45} weight={600}>
+              {section.note}
+            </AppText>
+          ) : null}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
 /* One approval in full, as a page over whatever was open: the amount and due
    date on teal, the attached documents (each opens in the phone's browser),
    how much is already paid, the figures, the note from the desk that raised
@@ -157,7 +241,20 @@ export default function DetailsModal() {
   const sw = findSoftware(detail.swId);
   const stage = sw.stages.find(x => x.key === detail.stage);
   // The list's copy of the item: what a decision is about, and what is allowed
-  const item = visibleItems(store, sw, stage).find(i => i.id === detail.id);
+  const listed = visibleItems(store, sw, stage).find(i => i.id === detail.id);
+  // An item that says for itself what can be done (Sales Pulse 2.0): this
+  // page's own answer is the freshest word on that
+  const item =
+    listed && data && data.actions
+      ? {
+          ...listed,
+          actions: data.actions,
+          canReject: data.canReject,
+          canSendBack: data.canSendBack,
+        }
+      : listed;
+  const approveSpec = actionOf(item, 'approve');
+  const ownWords = !!(item && item.actions);
   const release = stage.key === 'rel';
   const facts = data ? Object.fromEntries(data.facts) : {};
   const amount =
@@ -477,6 +574,11 @@ export default function DetailsModal() {
                 </Card>
               ) : null}
 
+              {(data.sections || []).map((section, i) => (
+                <Section key={`${section.title}-${i}`} section={section} />
+              ))}
+
+              {data.sections ? null : (
               <Card>
                 <AppText
                   display
@@ -510,6 +612,7 @@ export default function DetailsModal() {
                     </View>
                   ))}
               </Card>
+              )}
 
               {data.notes ? (
                 <View style={styles.note}>
@@ -582,7 +685,7 @@ export default function DetailsModal() {
               size={64}
               stroke={2.4}
               borderWidth={2}
-              label="Send back"
+              label={item.backLabel || 'Send back'}
               onPress={decide('back')}
             />
           )}
@@ -609,9 +712,12 @@ export default function DetailsModal() {
           ) : null}
           {/* Sliding here is the confirmation: the sheet comes up only to
               show it being sent, or what went wrong */}
+          {ownWords && !approveSpec ? null : (
           <SlideToConfirm
             label={
-              item.plainSlide
+              approveSpec
+                ? slideLabel(approveSpec)
+                : item.plainSlide
                 ? stage.approveSlide || 'Slide to approve'
                 : `Slide to ${release ? 'release' : 'approve'} ${amount}`
             }
@@ -624,10 +730,13 @@ export default function DetailsModal() {
               decide('approve')();
               // Signing a contract needs the selfie first: the sheet asks
               // for it and has its own slide. Everything else is sent now.
-              if (!item.needsSelfie) confirmSheet();
+              // So does a decision that asks for something first (a note,
+              // boxes to tick, a score): the sheet asks for it.
+              if (!item.needsSelfie && !needsSheet(approveSpec)) confirmSheet();
             }}
             style={styles.approve}
           />
+          )}
         </View>
       ) : null}
     </Animated.View>
@@ -753,6 +862,28 @@ const styles = StyleSheet.create({
   },
   figureLast: { borderBottomWidth: 0, paddingBottom: 2 },
   figureValue: { flexShrink: 1 },
+  rowLabel: { flexShrink: 1, maxWidth: '45%' },
+  rowValue: { flex: 1, gap: 2 },
+  blocks: { gap: mvs(10), marginTop: mvs(6) },
+  block: {
+    backgroundColor: colors.mint,
+    borderRadius: ms(18),
+    paddingVertical: ms(12),
+    paddingHorizontal: s(14),
+    gap: 3,
+  },
+  blockHead: { flexDirection: 'row', alignItems: 'flex-start', gap: s(8) },
+  badge: {
+    borderRadius: ms(10),
+    paddingVertical: 3,
+    paddingHorizontal: s(8),
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  badgeOk: { backgroundColor: colors.mintMid, borderColor: colors.mintMid },
+  badgeWarn: { backgroundColor: colors.yellow, borderColor: colors.yellow },
+  badgeBad: { backgroundColor: colors.ink, borderColor: colors.ink },
 
   note: {
     backgroundColor: colors.yellowSoft,

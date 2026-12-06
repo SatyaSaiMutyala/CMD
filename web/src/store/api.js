@@ -130,10 +130,11 @@ export const api = createApi({
     decide: build.mutation({
       // `photo`: the live selfie, for the one decision that needs it (signing
       // a Sales Pulse contract). It goes with this call and is kept nowhere here.
-      query: ({ swId, item, verb, reason, photo }) => ({
+      // `inputs`: what the decision asked for besides a reason (Sales Pulse 2.0).
+      query: ({ swId, item, verb, reason, photo, inputs }) => ({
         url: `/api/software/${swId}/items/${encodeURIComponent(item.id)}/${verb}`,
         method: 'POST',
-        body: { stage: item.stage, reason: reason || undefined, photo: photo || undefined },
+        body: { stage: item.stage, reason: reason || undefined, photo: photo || undefined, inputs: inputs || undefined },
       }),
       // Refetch whether it worked or not: a refusal means the list is stale
       invalidatesTags: (result, error, { swId }) => [{ type: 'Pending', id: swId }, 'History'],

@@ -4,7 +4,7 @@
 //
 //   GET  /api/software/:software/pending                      the CMD's lists there
 //   GET  /api/software/:software/items/:code                  one item in full
-//   POST /api/software/:software/items/:code/:action          { stage, reason, photo? }
+//   POST /api/software/:software/items/:code/:action          { stage, reason, photo?, inputs? }
 //          action = approve | sendback | reject   (AIMS also: verify)
 //   POST /api/software/:software/stages/:stage/approve-all    { codes? }
 //   POST /api/software/:software/items/:code/files/:docId/link   -> { url }
@@ -77,6 +77,31 @@ const livePhoto = (value) => {
   return value;
 };
 
+// What a decision needs beyond a reason, where the source asks for it (Sales
+// Pulse 2.0: boxes ticked, scores given). A small flat set of plain values,
+// passed on as it is; the source checks every one with its own rules.
+const INPUT_KEY = /^[A-Za-z0-9_.-]{1,40}$/;
+const decisionInputs = (value) => {
+  if (value === undefined || value === null) return undefined;
+  const bad = () => {
+    const err = new Error('Those details could not be read. Please try again.');
+    err.status = 400;
+    return err;
+  };
+  if (typeof value !== 'object' || Array.isArray(value)) throw bad();
+  const keys = Object.keys(value);
+  if (keys.length > 40) throw bad();
+  const out = {};
+  keys.forEach((key) => {
+    const v = value[key];
+    if (!INPUT_KEY.test(key)) throw bad();
+    if (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) out[key] = v;
+    else if (typeof v === 'string' && v.length <= 2000) out[key] = v;
+    else throw bad();
+  });
+  return keys.length ? out : undefined;
+};
+
 router.get('/:software/pending', forward(async (req) => {
   const data = await req.connector.pending();
   await remember(req.connector.id, data);
@@ -122,9 +147,12 @@ router.post('/:software/items/:code/:action', refuseViewOnly, forward(async (req
   }
   const data = await req.connector.act(code, action, {
     stage: req.body?.stage,
-    reason: req.body?.reason ? String(req.body.reason).slice(0, 300) : undefined,
+    // A source whose decisions carry a written note (Sales Pulse 2.0: conditions,
+    // what to change) says how long it may be; the hub's own record keeps 300.
+    reason: req.body?.reason ? String(req.body.reason).slice(0, req.connector.reasonMax || 300) : undefined,
     by: req.user.name,
     photo: livePhoto(req.body?.photo),
+    inputs: decisionInputs(req.body?.inputs),
   });
   await remember(req.connector.id, data);
   await record(req, [{

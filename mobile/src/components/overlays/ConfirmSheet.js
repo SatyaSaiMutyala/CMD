@@ -16,6 +16,12 @@ import { useHub } from '../../store/HubProvider';
 import { waitingCount } from '../../store/selectors';
 import { colors, fontStyle, fs, ms, mvs, s, shadows } from '../../theme';
 import {
+  actionOf,
+  checkDecision,
+  slideLabel,
+  startValues,
+} from '../../utils/decision';
+import {
   AppText,
   Button,
   Eyebrow,
@@ -106,6 +112,147 @@ function Fact({ label, value, strong }) {
       <AppText size={13.5} weight={strong ? 800 : 700} numberOfLines={1}>
         {value || '—'}
       </AppText>
+    </View>
+  );
+}
+
+/* The marks and tones of each decision, for an item that brings its own
+   words (Sales Pulse 2.0: utils/decision.js) */
+const OWN_LOOK = {
+  approve: {
+    mark: { icon: 'check', size: 26, stroke: 2.8, style: 'markApprove' },
+    toLabel: 'THEN',
+    busy: 'Sending…',
+    tone: 'approve',
+  },
+  back: {
+    mark: { icon: 'undo', size: 24, stroke: 2.4, style: 'markBack' },
+    toLabel: 'GOES TO',
+    busy: 'Sending…',
+    tone: 'return',
+  },
+  reject: {
+    mark: { icon: 'x', size: 26, stroke: 2.8, style: 'markReject' },
+    toLabel: 'GOES TO',
+    busy: 'Sending…',
+    tone: 'return',
+  },
+};
+const ownKind = (type, spec) => ({
+  ...OWN_LOOK[type],
+  eyebrow: String(spec.title || spec.label || '').toUpperCase(),
+  to: spec.to,
+  fine: spec.fine,
+  slide: slideLabel(spec),
+  reason: spec.reason
+    ? {
+        label: spec.reason.label || 'Note',
+        required: !!spec.reason.required,
+        missing: spec.reason.missing || 'Write a note first.',
+        placeholder: spec.reason.placeholder || 'Write here',
+      }
+    : null,
+});
+
+/* What a decision asks for beyond a note: boxes to tick, a number, one of a
+   few choices, a line of text. One of each `field` the item lists. */
+function Fields({ fields, values, errors, disabled, onChange }) {
+  return (
+    <View style={styles.fields}>
+      {fields.map(f => {
+        const value = values[f.key];
+        const wrong = errors[f.key];
+        if (f.type === 'check') {
+          return (
+            <View key={f.key} style={styles.fieldGap}>
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: !!value, disabled }}
+                accessibilityLabel={f.label}
+                disabled={disabled}
+                onPress={() => onChange(f.key, !value)}
+                style={[styles.check, value ? styles.checkOn : null]}
+              >
+                <View style={[styles.box, value ? styles.boxOn : null]}>
+                  {value ? <Icon name="check" size={15} stroke={3} /> : null}
+                </View>
+                <AppText size={13.5} lh={1.35} weight={600} style={styles.grow}>
+                  {f.label}
+                </AppText>
+              </Pressable>
+              {wrong ? <FieldError text={wrong} /> : null}
+            </View>
+          );
+        }
+        if (f.type === 'choice') {
+          return (
+            <View key={f.key} style={styles.fieldGap}>
+              <AppText size={13} weight={700}>
+                {f.label}
+              </AppText>
+              <View style={styles.choices}>
+                {(f.options || []).map(option => {
+                  const on = value === option;
+                  return (
+                    <Pressable
+                      key={option}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: on, disabled }}
+                      accessibilityLabel={option}
+                      disabled={disabled}
+                      onPress={() => onChange(f.key, on ? '' : option)}
+                      style={[styles.choice, on ? styles.choiceOn : null]}
+                    >
+                      <AppText size={13} lh={1.3} weight={on ? 800 : 600}>
+                        {option}
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {f.hint ? (
+                <AppText size={12} color={colors.muted}>
+                  {f.hint}
+                </AppText>
+              ) : null}
+              {wrong ? <FieldError text={wrong} /> : null}
+            </View>
+          );
+        }
+        const number = f.type === 'number';
+        return (
+          <View key={f.key} style={styles.fieldGap}>
+            <AppText size={13} weight={700}>
+              {f.label}
+            </AppText>
+            <TextInput
+              accessibilityLabel={f.label}
+              value={String(value === undefined ? '' : value)}
+              onChangeText={text =>
+                onChange(f.key, number ? text.replace(/[^0-9.]/g, '') : text)
+              }
+              keyboardType={number ? 'decimal-pad' : 'default'}
+              placeholder={
+                number && Number.isFinite(f.min) && Number.isFinite(f.max)
+                  ? `${f.min} to ${f.max}`
+                  : f.hint || ''
+              }
+              placeholderTextColor={colors.placeholder}
+              selectionColor={colors.teal}
+              maxLength={number ? 12 : 300}
+              editable={!disabled}
+              allowFontScaling={false}
+              style={[styles.reasonInput, styles.lineInput]}
+            />
+            {f.hint && number ? (
+              <AppText size={12} color={colors.muted}>
+                {f.hint}
+              </AppText>
+            ) : null}
+            {wrong ? <FieldError text={wrong} /> : null}
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -218,6 +365,10 @@ export default function ConfirmSheet() {
   const reasonY = useRef(0);
   const [reason, setReason] = useState('');
   const [missing, setMissing] = useState(false);
+  // The answers to what the decision asks for, where an item asks (Sales
+  // Pulse 2.0), and what is wrong with them once the slide was tried
+  const [values, setValues] = useState({});
+  const [errors, setErrors] = useState({});
   // The live selfie, for the one decision that needs it (signing a Sales
   // Pulse contract), and whether signing was tried without it
   const [photo, setPhoto] = useState(null);
@@ -234,6 +385,10 @@ export default function ConfirmSheet() {
     if (!open) return undefined;
     setReason('');
     setMissing(false);
+    setValues(
+      sheet && sheet.item ? startValues(actionOf(sheet.item, sheet.type)) : {},
+    );
+    setErrors({});
     setPhoto(null);
     setNoPhoto(false);
     rise.setValue(0);
@@ -338,10 +493,16 @@ export default function ConfirmSheet() {
   } else {
     const item = sheet.item;
     const amountNow = item.decides || item.balance || item.amount;
-    const kind = KINDS[sheet.type](stage, {
-      amountNow,
-      plainSlide: item.plainSlide,
-    });
+    // The item's own words and questions for this decision, where it has
+    // them; otherwise the stage's
+    const spec = actionOf(item, sheet.type);
+    const fields = (spec && spec.fields) || [];
+    const kind = spec
+      ? ownKind(sheet.type, spec)
+      : KINDS[sheet.type](stage, {
+          amountNow,
+          plainSlide: item.plainSlide,
+        });
     // Signing a contract: the selfie first, as Sales Pulse's own review window
     // asks, and an optional note for whoever raised the contract
     const selfie = sheet.type === 'approve' && !!item.needsSelfie;
@@ -406,6 +567,19 @@ export default function ConfirmSheet() {
           />
         ) : null}
 
+        {fields.length ? (
+          <Fields
+            fields={fields}
+            values={values}
+            errors={errors}
+            disabled={sheetBusy}
+            onChange={(key, value) => {
+              setValues(now => ({ ...now, [key]: value }));
+              setErrors(now => ({ ...now, [key]: undefined }));
+            }}
+          />
+        ) : null}
+
         {kind.reason ? (
           <View
             style={styles.reason}
@@ -432,7 +606,7 @@ export default function ConfirmSheet() {
               placeholderTextColor={colors.placeholder}
               selectionColor={colors.teal}
               multiline
-              maxLength={300}
+              maxLength={spec ? 2000 : 300}
               // On a small phone the sheet scrolls once the keyboard is up:
               // bring the reason box to the top of what is left
               onFocus={() =>
@@ -474,13 +648,27 @@ export default function ConfirmSheet() {
               setNoPhoto(true);
               return false;
             }
+            if (spec) {
+              // everything the item asks for, checked here first
+              const said = checkDecision(spec, values, text);
+              setErrors(said.errors);
+              setMissing(!!said.errors.reason);
+              if (!said.ok && bodyScroll.current) {
+                bodyScroll.current.scrollTo({ y: 0, animated: true });
+              }
+              return said.ok;
+            }
             if (!blocked) return true;
             setMissing(true);
             return false;
           }}
           onComplete={() => {
             Keyboard.dismiss();
-            confirmSheet(text, selfie ? photo : undefined);
+            confirmSheet(
+              text,
+              selfie ? photo : undefined,
+              spec ? checkDecision(spec, values, text).inputs : undefined,
+            );
           }}
         />
       </>
@@ -596,6 +784,42 @@ const styles = StyleSheet.create({
   },
   factStrong: { backgroundColor: colors.yellowSoft },
   reason: { gap: mvs(7) },
+  fields: { gap: mvs(12) },
+  fieldGap: { gap: mvs(6) },
+  check: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: s(12),
+    borderWidth: 2,
+    borderColor: colors.line,
+    borderRadius: ms(16),
+    paddingVertical: ms(10),
+    paddingHorizontal: s(12),
+    backgroundColor: colors.white,
+  },
+  checkOn: { borderColor: colors.teal, backgroundColor: colors.mint },
+  box: {
+    width: ms(24),
+    height: ms(24),
+    borderRadius: ms(8),
+    borderWidth: 2,
+    borderColor: colors.teal,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  boxOn: { backgroundColor: colors.yellow },
+  choices: { gap: ms(8) },
+  choice: {
+    borderWidth: 2,
+    borderColor: colors.line,
+    borderRadius: ms(16),
+    paddingVertical: ms(10),
+    paddingHorizontal: s(14),
+    backgroundColor: colors.white,
+  },
+  choiceOn: { borderColor: colors.teal, backgroundColor: colors.yellowSoft },
+  lineInput: { minHeight: ms(48), textAlignVertical: 'center' },
   reasonInput: {
     minHeight: ms(62),
     maxHeight: ms(110),

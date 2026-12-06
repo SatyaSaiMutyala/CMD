@@ -238,6 +238,25 @@ export const REGISTRY = [
       },
     ],
   },
+  {
+    id: 'sp2',
+    mono: 'S2',
+    name: 'Sales Pulse 2.0',
+    sub: 'Sales approvals · seven desks',
+    connected: true,
+    // The seven kinds of approval the new Sales Pulse raises. Every item
+    // says for itself what can be done with it and how each decision reads
+    // (see fromSalesPulse2 in adapter.js), so a stage here is only its name.
+    stages: [
+      { key: 'quote', label: 'Special Pricing', short: 'Pricing', done: 'Special pricing is clear', next: 'Approved pricing' },
+      { key: 'camp', label: 'Camp Requests', short: 'Camps', done: 'No camp request is waiting', next: 'Approved' },
+      { key: 'lead', label: 'Pipeline', short: 'Pipeline', done: 'No deal is waiting on you', next: 'Next step' },
+      { key: 'proposal', label: 'Proposals', short: 'Proposals', done: 'No proposal is waiting', next: 'Approved' },
+      { key: 'credit', label: 'Credit Limits', short: 'Credit', done: 'No credit limit is waiting', next: 'Approved' },
+      { key: 'partner', label: 'Partnering Requests', short: 'Partnering', done: 'No partnering request is waiting', next: 'Next desk' },
+      { key: 'test', label: 'Add Test Requests', short: 'Tests', done: 'No test request is waiting', next: 'Next desk' },
+    ],
+  },
 ]
 
 export const findSoftware = (id) => REGISTRY.find((sw) => sw.id === id)

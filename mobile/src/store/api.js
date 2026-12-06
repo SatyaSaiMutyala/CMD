@@ -147,7 +147,9 @@ export const api = createApi({
     decide: build.mutation({
       // `photo`: the live selfie, for the one decision that needs it (signing
       // a Sales Pulse contract). It goes with this call and is kept nowhere here.
-      query: ({ swId, item, verb, reason, photo }) => ({
+      // `inputs`: what the decision asked for, where an item asks (Sales
+      // Pulse 2.0: boxes ticked, a score, a choice). See utils/decision.js.
+      query: ({ swId, item, verb, reason, photo, inputs }) => ({
         url: `/api/software/${swId}/items/${encodeURIComponent(
           item.id,
         )}/${verb}`,
@@ -156,6 +158,7 @@ export const api = createApi({
           stage: item.stage,
           reason: reason || undefined,
           photo: photo || undefined,
+          inputs: inputs || undefined,
         },
       }),
       // Refetch whether it worked or not: a refusal means the list is stale

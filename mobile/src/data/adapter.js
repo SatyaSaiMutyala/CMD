@@ -287,12 +287,82 @@ const fromPrism = card => {
   };
 };
 
+/* One item from Sales Pulse 2.0 -> one approval item. Seven kinds share the
+   one shape (a price quote, a camp, a deal in the pipeline, a proposal, a
+   credit limit, a partnering request, an Add Test request), and each says
+   for itself what can be done with it: `actions` holds the words and the
+   questions of every decision it allows (utils/decision.js). Where a kind
+   has no amount the big figure is its `headline`. */
+const SP2_KINDS = {
+  quote: 'Special pricing',
+  camp: 'Camp request',
+  lead: 'Pipeline',
+  proposal: 'Proposal',
+  credit: 'Credit limit',
+  partner: 'Partnering request',
+  test: 'Add Test request',
+};
+const sp2Actions = card => {
+  const a = card.actions || {};
+  const one = spec =>
+    spec ? { ...spec, fields: spec.fields || [], reason: spec.reason || null } : null;
+  return {
+    approve: one(a.approve),
+    sendback: one(a.sendback),
+    reject: one(a.reject),
+  };
+};
+const fromSalesPulse2 = card => {
+  const kind = SP2_KINDS[card.kind] || 'Approval';
+  const actions = sp2Actions(card);
+  const headline = card.amount_text || card.headline || kind;
+  const sent = shortDay(card.at);
+  const due = sent ? `Sent ${sent}` : '';
+  return {
+    id: card.id,
+    ref: card.ref || card.id,
+    stage: card.stage,
+    kind: card.kind,
+    note: card.by ? `Raised by ${card.by}` : '',
+    by: card.by || '',
+    party: card.name || kind,
+    amount: headline,
+    balance: '',
+    decides: headline,
+    // Above the big figure, and beside it on the details page
+    eyebrow: (card.type || kind).toUpperCase(),
+    amountNote: card.amount_text ? card.amount_note || '' : '',
+    headline: card.headline || '',
+    // nothing is paid from here: the slide says what it does, not an amount
+    plainSlide: true,
+    dueLabel: 'SENT',
+    // what the decision is about, in a line
+    auto: card.need || card.sub || '',
+    need: card.need || '',
+    sub: card.sub || '',
+    tags: (card.tags || []).map(t => String(t).toUpperCase()).filter(Boolean),
+    type: card.type || kind,
+    due,
+    dueLong: due,
+    overdue: false,
+    // the item's own words on its buttons
+    approve: (actions.approve && actions.approve.label) || 'Approve',
+    backLabel: (actions.sendback && actions.sendback.label) || undefined,
+    rejectLabel: (actions.reject && actions.reject.label) || undefined,
+    actions,
+    canApprove: !!actions.approve,
+    canReject: !!actions.reject,
+    canSendBack: !!actions.sendback,
+  };
+};
+
 const MAPPERS = {
   ledgertrace: fromLedgerTrace,
   edos: fromEdos,
   aims: fromAims,
   sp365: fromSalesPulse,
   prism: fromPrism,
+  sp2: fromSalesPulse2,
 };
 
 /** One software's pending answer ->
@@ -483,12 +553,73 @@ const detailFromPrism = item => ({
   canSendBack: item.stage !== 'draft',
 });
 
+/* One Sales Pulse 2.0 item in full -> what the details view shows. Sales
+   Pulse sends the page as it shows it there, in sections of three kinds:
+     { title, rows: [{ label, value, sub }] }                 a list of facts
+     { title, blocks: [{ title, badge, tone, lines }], note } small cards
+     { title, text }                                          a paragraph
+   They are kept in its order; empty ones are left out. */
+const sp2Section = sec => {
+  const title = String(sec.title || '');
+  if (Array.isArray(sec.rows)) {
+    const rows = sec.rows
+      .filter(r => r && (r.value || r.value === 0))
+      .map(r => ({
+        label: String(r.label || ''),
+        value: String(r.value),
+        sub: r.sub ? String(r.sub) : '',
+      }));
+    return rows.length ? { kind: 'rows', title, rows } : null;
+  }
+  if (Array.isArray(sec.blocks)) {
+    const blocks = sec.blocks.filter(Boolean).map(b => ({
+      title: String(b.title || ''),
+      badge: b.badge ? String(b.badge) : '',
+      tone: ['ok', 'bad', 'warn'].includes(b.tone) ? b.tone : '',
+      lines: (b.lines || []).map(l => String(l || '').trim()).filter(Boolean),
+    }));
+    const note = sec.note ? String(sec.note) : '';
+    return blocks.length || note ? { kind: 'blocks', title, blocks, note } : null;
+  }
+  const text = String(sec.text || '').trim();
+  return text ? { kind: 'text', title, text } : null;
+};
+const detailFromSalesPulse2 = item => {
+  const card = fromSalesPulse2(item);
+  return {
+    id: item.id,
+    ref: card.ref,
+    party: card.party,
+    stageName: item.stage_name || '',
+    // the old one-list view is not used for these: the sections are
+    facts: [],
+    sections: (item.sections || []).map(sec => sp2Section(sec || {})).filter(Boolean),
+    notes: '',
+    documents: (item.documents || []).map(d => ({
+      id: d.id,
+      name: d.name,
+      group: d.group || '',
+      size: d.size || '',
+      source: d.source || '',
+    })),
+    documentsNote: '',
+    activity: (item.activity || [])
+      .slice(0, 12)
+      .map(a => ({ at: a.at, who: a.who, msg: a.msg })),
+    // as fresh as this answer: the list's copy may be a moment older
+    actions: card.actions,
+    canReject: card.canReject,
+    canSendBack: card.canSendBack,
+  };
+};
+
 const DETAIL_MAPPERS = {
   ledgertrace: detailFromLedgerTrace,
   edos: detailFromEdos,
   aims: detailFromAims,
   sp365: detailFromSalesPulse,
   prism: detailFromPrism,
+  sp2: detailFromSalesPulse2,
 };
 
 /** One item's full answer ->
