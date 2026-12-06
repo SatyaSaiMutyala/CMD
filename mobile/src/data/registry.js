@@ -43,6 +43,22 @@ const SP2_WORDING = {
   rejectLabel: 'Reject',
 };
 
+// ATS: every item brings its own words; these stand in where one does not.
+const ATS_WORDING = {
+  next: 'Decided in ATS',
+  back: 'HR',
+  approveTitle: 'APPROVE',
+  confirm: 'Confirm approval',
+  approveFine: 'The decision is recorded in ATS against your name, and HR is told.',
+  approveDone: 'It is recorded in ATS.',
+  rejectTitle: 'Reject',
+  rejectTo: 'Rejected',
+  rejectFine:
+    'The candidate is marked rejected in ATS with your reason. It is logged against your name.',
+  rejectDone: 'HR has been told.',
+  rejectLabel: 'Reject',
+};
+
 export const REGISTRY = [
   {
     id: 'ledgertrace',
@@ -316,6 +332,35 @@ export const REGISTRY = [
         short: 'Tests',
         done: 'Add Test requests are clear',
         ...SP2_WORDING,
+      },
+    ],
+  },
+  {
+    id: 'ats',
+    mono: 'AT',
+    name: 'ATS',
+    sub: 'Hiring · Candidates and offers',
+    connected: true,
+    // The two places a candidate waits for the CMD in the hiring system.
+    // Each item says for itself what can be done with it and what the
+    // decision needs (see utils/decision.js): the words below are only what
+    // is said where an item brings none.
+    stages: [
+      {
+        // Round 3, Management Selection: select (with the scorecard) or reject
+        key: 'round3',
+        label: 'CMD Round',
+        short: 'Round 3',
+        done: 'No candidate is waiting for your round',
+        ...ATS_WORDING,
+      },
+      {
+        // The salary HR negotiated: approve, re-negotiate, or reject
+        key: 'ctc',
+        label: 'CTC Approval',
+        short: 'Salary',
+        done: 'No salary is waiting for approval',
+        ...ATS_WORDING,
       },
     ],
   },

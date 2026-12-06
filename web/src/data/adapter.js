@@ -272,12 +272,18 @@ const fromSalesPulse2 = (card) => {
   }
 }
 
+/* One candidate from ATS (Round 3, or a salary to approve) -> one approval
+   item. ATS sends the same shape as Sales Pulse 2.0; only the line saying
+   who it came from reads differently (a candidate is not "raised"). */
+const fromAts = (card) => ({ ...fromSalesPulse2(card), note: card.by ? `Sent by ${card.by}` : '' })
+
 const MAPPERS = {
   ledgertrace: fromLedgerTrace,
   edos: fromEdos,
   aims: fromAims,
   sp365: fromSalesPulse,
   sp2: fromSalesPulse2,
+  ats: fromAts,
   prism: fromPrism,
 }
 
@@ -507,6 +513,8 @@ const DETAIL_MAPPERS = {
   aims: detailFromAims,
   sp365: detailFromSalesPulse,
   sp2: detailFromSalesPulse2,
+  // the same sections, documents and actions
+  ats: detailFromSalesPulse2,
   prism: detailFromPrism,
 }
 

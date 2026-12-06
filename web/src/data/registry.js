@@ -257,6 +257,23 @@ export const REGISTRY = [
       { key: 'test', label: 'Add Test Requests', short: 'Tests', done: 'No test request is waiting', next: 'Next desk' },
     ],
   },
+  {
+    id: 'ats',
+    mono: 'AT',
+    name: 'ATS',
+    sub: 'Hiring · Candidates and offers',
+    connected: true,
+    // The two places a candidate waits for the CMD in the hiring system.
+    // Every item says for itself what can be done with it and how each
+    // decision reads (see fromAts in adapter.js), so a stage here is only
+    // its name.
+    stages: [
+      // Round 3, Management Selection: select (with the scorecard) or reject
+      { key: 'round3', label: 'CMD Round', short: 'Round 3', done: 'No candidate is waiting for your round', next: 'HR Final' },
+      // The salary HR negotiated: approve, send back to re-negotiate, or reject
+      { key: 'ctc', label: 'CTC Approval', short: 'Salary', done: 'No salary is waiting for approval', next: 'Offer' },
+    ],
+  },
 ]
 
 export const findSoftware = (id) => REGISTRY.find((sw) => sw.id === id)

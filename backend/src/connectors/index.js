@@ -6,8 +6,9 @@ const aims = require('./aims');
 const sp365 = require('./sp365');
 const prism = require('./prism');
 const sp2 = require('./sp2');
+const ats = require('./ats');
 
-const CONNECTORS = { [ledgertrace.id]: ledgertrace, [edos.id]: edos, [aims.id]: aims, [sp365.id]: sp365, [prism.id]: prism, [sp2.id]: sp2 };
+const CONNECTORS = { [ledgertrace.id]: ledgertrace, [edos.id]: edos, [aims.id]: aims, [sp365.id]: sp365, [prism.id]: prism, [sp2.id]: sp2, [ats.id]: ats };
 
 const findConnector = (id) => CONNECTORS[String(id || '').toLowerCase()] || null;
 

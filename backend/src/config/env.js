@@ -51,6 +51,12 @@ module.exports = {
     key: process.env.SP2_API_KEY || process.env.HUB_API_KEY || '',
     timeoutMs: Number(process.env.SP2_TIMEOUT_MS) || 20000,
   },
+  // ATS (hiring): where its /api/cmdhub/* lives, and the key it expects from us.
+  ats: {
+    url: process.env.ATS_API_URL || '',
+    key: process.env.ATS_API_KEY || process.env.HUB_API_KEY || '',
+    timeoutMs: Number(process.env.ATS_TIMEOUT_MS) || 20000,
+  },
   // TrustMark: where its /api/cmdhub/* lives, and the key it expects from us.
   prism: {
     url: process.env.PRISM_API_URL || '',

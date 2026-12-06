@@ -301,6 +301,9 @@ const SP2_KINDS = {
   credit: 'Credit limit',
   partner: 'Partnering request',
   test: 'Add Test request',
+  // ATS sends the same shape (see fromAts)
+  round3: 'CMD round',
+  ctc: 'Salary approval',
 };
 const sp2Actions = card => {
   const a = card.actions || {};
@@ -356,6 +359,14 @@ const fromSalesPulse2 = card => {
   };
 };
 
+/* One candidate from ATS (Round 3, or a salary to approve). ATS sends the
+   same shape as Sales Pulse 2.0; only the line saying who it came from reads
+   differently (a candidate is not "raised"). */
+const fromAts = card => ({
+  ...fromSalesPulse2(card),
+  note: card.by ? `Sent by ${card.by}` : '',
+});
+
 const MAPPERS = {
   ledgertrace: fromLedgerTrace,
   edos: fromEdos,
@@ -363,6 +374,7 @@ const MAPPERS = {
   sp365: fromSalesPulse,
   prism: fromPrism,
   sp2: fromSalesPulse2,
+  ats: fromAts,
 };
 
 /** One software's pending answer ->
@@ -620,6 +632,8 @@ const DETAIL_MAPPERS = {
   sp365: detailFromSalesPulse,
   prism: detailFromPrism,
   sp2: detailFromSalesPulse2,
+  // the same sections, documents and actions
+  ats: detailFromSalesPulse2,
 };
 
 /** One item's full answer ->

@@ -49,6 +49,12 @@ const SOURCES = [
     },
   },
   {
+    id: 'ats',
+    name: 'ATS',
+    // The two places a candidate waits for the CMD there, by the key ATS sends.
+    stages: { round3: 'CMD Round', ctc: 'CTC Approval' },
+  },
+  {
     id: 'prism',
     name: 'TrustMark',
     // The CMD's two tabs there, by the key TrustMark sends.
